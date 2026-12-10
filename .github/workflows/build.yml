@@ -1,0 +1,41 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Download Quran text into the app
+        run: |
+          mkdir -p app/src/main/assets
+          curl -sSfL "https://api.alquran.cloud/v1/quran/quran-uthmani" -o app/src/main/assets/quran.json
+
+      - name: Download Cairo font into the app
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hL4-W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-Light.ttf
+          curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hOA-W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-Regular.ttf
+          curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hD45W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-SemiBold.ttf
+          curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hAc5W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-Bold.ttf
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: farqad-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
