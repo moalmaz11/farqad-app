@@ -16,6 +16,7 @@ import android.graphics.BitmapShader
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.view.View
+import android.widget.LinearLayout
 
 val BG: Int = Color.parseColor("#050A14")
 val TEXT: Int = Color.parseColor("#EEF4FF")
