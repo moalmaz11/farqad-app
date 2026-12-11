@@ -79,6 +79,9 @@ class MainActivity : Activity(), SensorEventListener {
     private var readerSurah: Quran.Surah? = null
     private var readerSize = 22f
     private var currentScreen = 0
+    private lateinit var readerScroll: ScrollView
+    private lateinit var continueBox: LinearLayout
+    private var readerIndex = -1
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -213,6 +216,7 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         if (i == 0) refreshAll()
+        if (i == 1) renderContinue()
     }
 
     override fun onBackPressed() {
@@ -409,12 +413,14 @@ class MainActivity : Activity(), SensorEventListener {
         val surahs = Quran.load(this)
         col.addView(tv(getString(R.string.nav_quran), 26f, TEXT, true))
         col.addView(tv(getString(R.string.quran_total, surahs.size), 13f, MUTED), lp(2f))
+        continueBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(continueBox, lp(14f))
         for ((i, s) in surahs.withIndex()) {
             val row = FrostedLayout(this, 18f, backdrop).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dpi(14f), dpi(12f), dpi(16f), dpi(12f))
-                setOnClickListener { openSurah(i) }
+                setOnClickListener { openSurah(i, 0) }
             }
             val num = FrameLayout(this).apply {
                 background = roundRect(this@MainActivity, 11f, white(18), white(26))
@@ -422,13 +428,31 @@ class MainActivity : Activity(), SensorEventListener {
             }
             row.addView(num, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).apply { marginEnd = dpi(12f) })
             val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            names.addView(tv(s.name, 16f, TEXT, true))
+            names.addView(tv(Quran.cleanName(s.name), 16f, TEXT, true))
             names.addView(tv(s.english, 12f, MUTED))
             row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
             row.addView(tv(getString(R.string.quran_ayah_count, s.ayahs.size), 12f, MUTED))
             col.addView(row, lp(10f))
         }
+        renderContinue()
         return sv
+    }
+
+    private fun renderContinue() {
+        if (!::continueBox.isInitialized) return
+        continueBox.removeAllViews()
+        val last = prefs.getInt("q_last", -1)
+        if (last < 0) return
+        val s = Quran.load(this).getOrNull(last) ?: return
+        val y = prefs.getInt("q_y", 0)
+        val card = FrostedLayout(this, 18f, backdrop).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
+            setOnClickListener { openSurah(last, y) }
+        }
+        card.addView(tv(getString(R.string.continue_reading), 12f, ACCENT, true))
+        card.addView(tv(Quran.cleanName(s.name), 17f, TEXT, true).apply { setPaddingRelative(0, dpi(4f), 0, 0) })
+        continueBox.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
     private fun buildAzkar(): View {
@@ -455,33 +479,90 @@ class MainActivity : Activity(), SensorEventListener {
         return sv
     }
 
+    private fun azkarKind(): String = if (azkarEvening) "e" else "m"
+
+    // Today's position in the list (zikr index, count so far). Resets itself when the day changes.
+    private fun azkarPos(kind: String): Pair<Int, Int> {
+        if (prefs.getString("az_day_$kind", "") != today()) {
+            prefs.edit().putString("az_day_$kind", today()).putInt("az_idx_$kind", 0).putInt("az_cnt_$kind", 0).apply()
+        }
+        return prefs.getInt("az_idx_$kind", 0) to prefs.getInt("az_cnt_$kind", 0)
+    }
+
+    private fun azkarSave(kind: String, idx: Int, cnt: Int) {
+        prefs.edit().putInt("az_idx_$kind", idx).putInt("az_cnt_$kind", cnt).apply()
+    }
+
+    private fun azkarTap() {
+        val kind = azkarKind()
+        val list = if (azkarEvening) EVENING_AZKAR else MORNING_AZKAR
+        val (idx, cnt) = azkarPos(kind)
+        if (idx >= list.size) return
+        val life = prefs.getInt("azl_${kind}_$idx", 0)
+        prefs.edit().putInt("azl_${kind}_$idx", life + 1).apply()
+        val next = cnt + 1
+        if (next >= list[idx].count) azkarSave(kind, idx + 1, 0) else azkarSave(kind, idx, next)
+        renderAzkar()
+    }
+
+    private fun azkarPrev() {
+        val kind = azkarKind()
+        val (idx, _) = azkarPos(kind)
+        if (idx > 0) azkarSave(kind, idx - 1, 0)
+        renderAzkar()
+    }
+
+    private fun azkarRestart() {
+        azkarSave(azkarKind(), 0, 0)
+        renderAzkar()
+    }
+
+    private fun actionPill(label: String, onClick: () -> Unit): TextView = tv(label, 13f, BG, true).apply {
+        gravity = Gravity.CENTER
+        background = pill(this@MainActivity, ACCENT, ACCENT)
+        setPaddingRelative(dpi(18f), dpi(10f), dpi(18f), dpi(10f))
+        setOnClickListener { onClick() }
+    }
+
     private fun renderAzkar() {
         azkarBox.removeAllViews()
+        val kind = azkarKind()
         val list = if (azkarEvening) EVENING_AZKAR else MORNING_AZKAR
-        val kind = if (azkarEvening) "e" else "m"
-        for ((i, z) in list.withIndex()) {
-            val dayKey = "az_${today()}_${kind}_$i"
-            val lifeKey = "azl_${kind}_$i"
-            val done = prefs.getInt(dayKey, 0)
-            val life = prefs.getInt(lifeKey, 0)
-            val item = FrostedLayout(this, 20f, backdrop).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
-                addView(tv(z.text, 15f, TEXT).apply { setLineSpacing(0f, 1.3f) })
-                addView(tv(getString(R.string.tap_count, done, z.count) + "   ·   " + getString(R.string.life_count, life),
-                    12f, if (done >= z.count) ACCENT else MUTED, true).apply { setPaddingRelative(0, dpi(10f), 0, 0) })
-                setOnClickListener {
-                    if (prefs.getInt(dayKey, 0) < z.count) {
-                        prefs.edit()
-                            .putInt(dayKey, prefs.getInt(dayKey, 0) + 1)
-                            .putInt(lifeKey, prefs.getInt(lifeKey, 0) + 1)
-                            .apply()
-                    }
-                    renderAzkar()
-                }
-            }
-            azkarBox.addView(item, lp(12f))
+        val (idx, cnt) = azkarPos(kind)
+        val card = FrostedLayout(this, 26f, backdrop, READ_TINT).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(22f), dpi(22f), dpi(22f), dpi(22f))
         }
+        card.addView(tv(getString(R.string.azkar_remaining, (list.size - idx).coerceAtLeast(0), list.size), 12f, MUTED, true).apply {
+            gravity = Gravity.CENTER
+        })
+        card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = list.size
+            progress = idx
+            progressTintList = ColorStateList.valueOf(ACCENT)
+            progressBackgroundTintList = ColorStateList.valueOf(white(26))
+        }, LinearLayout.LayoutParams(MATCH, dpi(5f)).apply { topMargin = dpi(12f) })
+        if (idx >= list.size) {
+            card.addView(tv(getString(R.string.azkar_done), 20f, ACCENT, true).apply { gravity = Gravity.CENTER }, lp(28f))
+            card.addView(actionPill(getString(R.string.azkar_restart)) { azkarRestart() },
+                LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(20f) })
+        } else {
+            val z = list[idx]
+            card.setOnClickListener { azkarTap() }
+            card.addView(tv(z.text, 19f, READ_TEXT).apply {
+                setLineSpacing(0f, 1.8f)
+                gravity = Gravity.CENTER
+                textDirection = View.TEXT_DIRECTION_RTL
+            }, lp(24f))
+            card.addView(tv(getString(R.string.tap_count, cnt, z.count), 30f, TEXT, true).apply { gravity = Gravity.CENTER }, lp(26f))
+            card.addView(tv(getString(R.string.azkar_tap_hint), 12f, MUTED).apply { gravity = Gravity.CENTER }, lp(8f))
+            card.addView(tv(getString(R.string.life_count, prefs.getInt("azl_${kind}_$idx", 0)), 11f, MUTED).apply { gravity = Gravity.CENTER }, lp(4f))
+            if (idx > 0) {
+                card.addView(actionPill(getString(R.string.azkar_prev)) { azkarPrev() },
+                    LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(18f) })
+            }
+        }
+        azkarBox.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
     private fun buildQibla(): View {
@@ -558,7 +639,13 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(112f), dpi(16f), dpi(130f))
         }
-        root.addView(ScrollView(this).apply { addView(readerBody) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        readerScroll = ScrollView(this).apply {
+            addView(readerBody)
+            setOnScrollChangeListener { _, _, y, _, _ ->
+                if (readerIndex >= 0) prefs.edit().putInt("q_y", y).apply()
+            }
+        }
+        root.addView(readerScroll, FrameLayout.LayoutParams(MATCH, MATCH))
         val top = FrostedLayout(this, 22f, backdrop, navFill()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -583,27 +670,33 @@ class MainActivity : Activity(), SensorEventListener {
         setOnClickListener { changeReaderSize(delta) }
     }
 
-    private fun openSurah(index: Int) {
+    private fun openSurah(index: Int, restoreY: Int) {
+        readerIndex = index
         readerSurah = Quran.load(this)[index]
+        prefs.edit().putInt("q_last", index).putInt("q_y", restoreY).apply()
         renderReader()
         showScreen(6)
+        readerScroll.post { readerScroll.scrollTo(0, restoreY) }
     }
 
     private fun changeReaderSize(delta: Float) {
+        val y = readerScroll.scrollY
         readerSize = (readerSize + delta).coerceIn(16f, 34f)
         prefs.edit().putFloat("q_size", readerSize).apply()
         renderReader()
+        readerScroll.post { readerScroll.scrollTo(0, y) }
     }
 
     private fun renderReader() {
         val s = readerSurah ?: return
-        readerTitle.text = s.name
+        val name = Quran.cleanName(s.name)
+        readerTitle.text = name
         readerBody.removeAllViews()
         val card = FrostedLayout(this, 26f, backdrop, READ_TINT).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(20f), dpi(22f), dpi(20f), dpi(26f))
         }
-        card.addView(tv(s.name, 20f, ACCENT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP))
+        card.addView(tv(name, 20f, ACCENT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP))
         card.addView(tv(getString(R.string.quran_ayah_count, s.ayahs.size), 12f, MUTED).apply { gravity = Gravity.CENTER }, lp(4f))
         if (s.number != 1 && s.number != 9) {
             card.addView(tv(BISMILLAH, readerSize, SOFT).apply { gravity = Gravity.CENTER }, lp(22f))

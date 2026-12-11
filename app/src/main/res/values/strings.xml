@@ -44,4 +44,10 @@
     <string name="quran_total">%1$d surahs</string>
     <string name="quran_ayah_count">%1$d ayahs</string>
     <string name="back">Back</string>
+    <string name="continue_reading">Continue reading</string>
+    <string name="azkar_remaining">%1$d of %2$d left</string>
+    <string name="azkar_done">Today's azkar are done</string>
+    <string name="azkar_restart">Start over</string>
+    <string name="azkar_prev">Previous</string>
+    <string name="azkar_tap_hint">Tap the card to count. When it completes, the next one appears.</string>
 </resources>
