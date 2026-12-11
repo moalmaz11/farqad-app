@@ -5,10 +5,14 @@ import org.json.JSONObject
 
 // Reads the Quran text bundled in assets/quran.json (downloaded during the GitHub build)
 object Quran {
-    class Surah(val number: Int, val name: String, val english: String, val ayahs: List<String>)
+    // One ayah: surah number, its number inside the surah, and its Madinah mushaf page
+    class Ayah(val surah: Int, val inSurah: Int, val text: String, val page: Int)
+
+    class Surah(val number: Int, val name: String, val english: String, val ayahs: List<String>, val firstPage: Int)
 
     private const val BISMILLAH_PLAIN = "بسم الله الرحمن الرحيم"
     private var cache: List<Surah>? = null
+    private var pages: Map<Int, List<Ayah>> = emptyMap()
 
     private fun isDiacritic(c: Char): Boolean =
         c.code in 0x064B..0x065F || c.code == 0x0670 || c.code in 0x06D6..0x06ED
@@ -37,21 +41,39 @@ object Quran {
         return if (plain(text.substring(0, idx)) == target) text.substring(idx).trimStart() else text
     }
 
-    fun load(ctx: Context): List<Surah> {
-        cache?.let { return it }
+    private fun parse(ctx: Context) {
         val text = ctx.assets.open("quran.json").bufferedReader().use { it.readText() }
         val arr = JSONObject(text).getJSONObject("data").getJSONArray("surahs")
-        val list = (0 until arr.length()).map { i ->
+        val surahs = ArrayList<Surah>()
+        val all = ArrayList<Ayah>()
+        for (i in 0 until arr.length()) {
             val s = arr.getJSONObject(i)
             val number = s.getInt("number")
             val ay = s.getJSONArray("ayahs")
-            val ayahs = (0 until ay.length()).map { j ->
-                val t = ay.getJSONObject(j).getString("text")
-                if (j == 0 && number != 1) dropBismillah(t) else t
+            val firstIndex = all.size
+            val texts = ArrayList<String>()
+            for (j in 0 until ay.length()) {
+                val o = ay.getJSONObject(j)
+                val raw = o.getString("text")
+                val t = if (j == 0 && number != 1) dropBismillah(raw) else raw
+                texts.add(t)
+                all.add(Ayah(number, o.optInt("numberInSurah", j + 1), t, o.optInt("page", 0)))
             }
-            Surah(number, s.getString("name"), s.getString("englishName"), ayahs)
+            val firstPage = all.getOrNull(firstIndex)?.page ?: 1
+            surahs.add(Surah(number, s.getString("name"), s.getString("englishName"), texts, firstPage))
         }
-        cache = list
-        return list
+        cache = surahs
+        pages = all.groupBy { it.page }
+    }
+
+    fun load(ctx: Context): List<Surah> {
+        if (cache == null) parse(ctx)
+        return cache!!
+    }
+
+    // Ayahs of one mushaf page, in reading order
+    fun pageAyahs(ctx: Context, page: Int): List<Ayah> {
+        if (cache == null) parse(ctx)
+        return pages[page] ?: emptyList()
     }
 }

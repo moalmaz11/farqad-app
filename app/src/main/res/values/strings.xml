@@ -50,4 +50,7 @@
     <string name="azkar_restart">Start over</string>
     <string name="azkar_prev">Previous</string>
     <string name="azkar_tap_hint">Tap the card to count. When it completes, the next one appears.</string>
+    <string name="mushaf_title">Mushaf</string>
+    <string name="prev_page">Previous</string>
+    <string name="next_page">Next</string>
 </resources>

@@ -32,6 +32,11 @@ jobs:
           curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hD45W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-SemiBold.ttf
           curl -sSfL "https://fonts.gstatic.com/s/cairo/v31/SLXgc1nY6HkvangtZmpQdkhzfH5lkSs2SgRjCAGMQ1z0hAc5W1ToLQ-HmkA.ttf" -o app/src/main/assets/fonts/Cairo-Bold.ttf
 
+      - name: Download Madinah-style Quran font (optional)
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          curl -sSfL "https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf" -o app/src/main/assets/fonts/AmiriQuran-Regular.ttf || echo "font not downloaded, the reader will use Cairo"
+
       - name: Build debug APK
         run: gradle :app:assembleDebug
 

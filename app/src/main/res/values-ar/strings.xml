@@ -50,4 +50,7 @@
     <string name="azkar_restart">ابدأ من جديد</string>
     <string name="azkar_prev">السابق</string>
     <string name="azkar_tap_hint">اضغط على الكارت للعد، ولما يكمل يظهر الذكر اللي بعده</string>
+    <string name="mushaf_title">المصحف</string>
+    <string name="prev_page">السابق</string>
+    <string name="next_page">التالي</string>
 </resources>

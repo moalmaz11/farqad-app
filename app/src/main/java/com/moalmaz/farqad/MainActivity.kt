@@ -39,6 +39,11 @@ private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 private val READ_TEXT = android.graphics.Color.parseColor("#E9E4D6")
 private val READ_TINT = android.graphics.Color.argb(120, 10, 16, 28)
+private val PAPER = android.graphics.Color.parseColor("#FBF5E6")
+private val PAPER_INK = android.graphics.Color.parseColor("#2A1F12")
+private val PAPER_BANNER = android.graphics.Color.parseColor("#F3E6C4")
+private val GOLD = android.graphics.Color.parseColor("#B8860B")
+private const val MUSHAF_PAGES = 604
 private const val BISMILLAH = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
 
 class MainActivity : Activity(), SensorEventListener {
@@ -79,6 +84,9 @@ class MainActivity : Activity(), SensorEventListener {
     private var readerSurah: Quran.Surah? = null
     private var readerSize = 22f
     private var currentScreen = 0
+    private var readerPage = 1
+    private lateinit var pageBox: LinearLayout
+    private lateinit var pageNum: TextView
     private lateinit var readerScroll: ScrollView
     private lateinit var continueBox: LinearLayout
     private var readerIndex = -1
@@ -420,7 +428,7 @@ class MainActivity : Activity(), SensorEventListener {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dpi(14f), dpi(12f), dpi(16f), dpi(12f))
-                setOnClickListener { openSurah(i, 0) }
+                setOnClickListener { openSurah(i) }
             }
             val num = FrameLayout(this).apply {
                 background = roundRect(this@MainActivity, 11f, white(18), white(26))
@@ -441,17 +449,17 @@ class MainActivity : Activity(), SensorEventListener {
     private fun renderContinue() {
         if (!::continueBox.isInitialized) return
         continueBox.removeAllViews()
-        val last = prefs.getInt("q_last", -1)
-        if (last < 0) return
-        val s = Quran.load(this).getOrNull(last) ?: return
-        val y = prefs.getInt("q_y", 0)
+        val page = prefs.getInt("q_page", -1)
+        if (page < 0) return
+        val first = Quran.pageAyahs(this, page).firstOrNull() ?: return
+        val name = Quran.cleanName(Quran.load(this)[first.surah - 1].name)
         val card = FrostedLayout(this, 18f, backdrop).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(14f))
-            setOnClickListener { openSurah(last, y) }
+            setOnClickListener { openPage(page) }
         }
         card.addView(tv(getString(R.string.continue_reading), 12f, ACCENT, true))
-        card.addView(tv(Quran.cleanName(s.name), 17f, TEXT, true).apply { setPaddingRelative(0, dpi(4f), 0, 0) })
+        card.addView(tv("$name  ·  ${arabicDigits(page)}", 17f, TEXT, true).apply { setPaddingRelative(0, dpi(4f), 0, 0) })
         continueBox.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
     }
 
@@ -630,22 +638,42 @@ class MainActivity : Activity(), SensorEventListener {
         }
     }
 
-    // ---------- Quran reader ----------
+    // ---------- Quran reader: Madinah-style page ----------
+
+    private val fontQuran by lazy {
+        try {
+            Typeface.createFromAsset(assets, "fonts/AmiriQuran-Regular.ttf")
+        } catch (e: Exception) {
+            fontRegular
+        }
+    }
+
+    private fun paperDrawable(): GradientDrawable = GradientDrawable().apply {
+        setColor(PAPER)
+        cornerRadius = dpf(16f)
+        setStroke(dpi(1f), GOLD)
+    }
 
     private fun buildReader(): View {
         readerSize = prefs.getFloat("q_size", 22f)
         val root = FrameLayout(this)
-        readerBody = LinearLayout(this).apply {
+
+        val paper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dpi(16f), dpi(112f), dpi(16f), dpi(130f))
+            background = paperDrawable()
+            setPadding(dpi(18f), dpi(14f), dpi(18f), dpi(12f))
         }
-        readerScroll = ScrollView(this).apply {
-            addView(readerBody)
-            setOnScrollChangeListener { _, _, y, _, _ ->
-                if (readerIndex >= 0) prefs.edit().putInt("q_y", y).apply()
-            }
-        }
-        root.addView(readerScroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        pageBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        paper.addView(ScrollView(this).apply { addView(pageBox) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        pageNum = tv("", 13f, PAPER_INK, true).apply { gravity = Gravity.CENTER }
+        paper.addView(pageNum, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(8f) })
+        root.addView(paper, FrameLayout.LayoutParams(MATCH, MATCH).apply {
+            topMargin = dpi(96f)
+            bottomMargin = dpi(150f)
+            leftMargin = dpi(12f)
+            rightMargin = dpi(12f)
+        })
+
         val top = FrostedLayout(this, 22f, backdrop, navFill()).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -656,12 +684,34 @@ class MainActivity : Activity(), SensorEventListener {
             background = pill(this@MainActivity, white(18), white(26))
             setOnClickListener { showScreen(1) }
         })
-        readerTitle = tv("", 16f, ACCENT, true).apply { gravity = Gravity.CENTER }
-        top.addView(readerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(tv(getString(R.string.mushaf_title), 16f, ACCENT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP, 1f))
         top.addView(sizeButton("A\u2212", -2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(6f) })
         top.addView(sizeButton("A+", 2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(6f) })
         root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+
+        val bottom = FrostedLayout(this, 22f, backdrop, navFill()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(10f), dpi(10f), dpi(10f), dpi(10f))
+        }
+        bottom.addView(pageButton(getString(R.string.prev_page), -1), LinearLayout.LayoutParams(0, WRAP, 1f))
+        bottom.addView(pageButton(getString(R.string.wird_add), 0), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
+        bottom.addView(pageButton(getString(R.string.next_page), 1), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
+        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
+            bottomMargin = dpi(90f)
+            leftMargin = dpi(16f)
+            rightMargin = dpi(16f)
+        })
         return root
+    }
+
+    private fun pageButton(label: String, delta: Int): TextView = tv(label, 14f, TEXT, true).apply {
+        gravity = Gravity.CENTER
+        setPaddingRelative(dpi(8f), dpi(10f), dpi(8f), dpi(10f))
+        background = pill(this@MainActivity, white(20), white(31))
+        setOnClickListener {
+            if (delta == 0) addWird(10) else changePage(delta)
+        }
     }
 
     private fun sizeButton(label: String, delta: Float): TextView = tv(label, 13f, TEXT, true).apply {
@@ -670,50 +720,61 @@ class MainActivity : Activity(), SensorEventListener {
         setOnClickListener { changeReaderSize(delta) }
     }
 
-    private fun openSurah(index: Int, restoreY: Int) {
-        readerIndex = index
-        readerSurah = Quran.load(this)[index]
-        prefs.edit().putInt("q_last", index).putInt("q_y", restoreY).apply()
-        renderReader()
+    private fun openSurah(index: Int) = openPage(Quran.load(this)[index].firstPage)
+
+    private fun openPage(page: Int) {
+        readerPage = page.coerceIn(1, MUSHAF_PAGES)
+        prefs.edit().putInt("q_page", readerPage).apply()
+        renderPage()
         showScreen(6)
-        readerScroll.post { readerScroll.scrollTo(0, restoreY) }
+    }
+
+    private fun changePage(delta: Int) {
+        openPage(readerPage + delta)
     }
 
     private fun changeReaderSize(delta: Float) {
-        val y = readerScroll.scrollY
-        readerSize = (readerSize + delta).coerceIn(16f, 34f)
+        readerSize = (readerSize + delta).coerceIn(16f, 30f)
         prefs.edit().putFloat("q_size", readerSize).apply()
-        renderReader()
-        readerScroll.post { readerScroll.scrollTo(0, y) }
+        renderPage()
     }
 
-    private fun renderReader() {
-        val s = readerSurah ?: return
-        val name = Quran.cleanName(s.name)
-        readerTitle.text = name
-        readerBody.removeAllViews()
-        val card = FrostedLayout(this, 26f, backdrop, READ_TINT).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dpi(20f), dpi(22f), dpi(20f), dpi(26f))
+    // Lays out one mushaf page: surah banners where a surah starts, then the ayahs as flowing justified text
+    private fun renderPage() {
+        pageBox.removeAllViews()
+        val ayahs = Quran.pageAyahs(this, readerPage)
+        val surahs = Quran.load(this)
+        var i = 0
+        while (i < ayahs.size) {
+            val surah = ayahs[i].surah
+            var j = i
+            while (j < ayahs.size && ayahs[j].surah == surah) j++
+            val part = ayahs.subList(i, j)
+            if (part.first().inSurah == 1) {
+                val name = Quran.cleanName(surahs[surah - 1].name)
+                pageBox.addView(tv(name, readerSize - 2f, PAPER_INK, true).apply {
+                    gravity = Gravity.CENTER
+                    typeface = fontQuran
+                    setPaddingRelative(dpi(12f), dpi(8f), dpi(12f), dpi(8f))
+                    background = roundRect(this@MainActivity, 10f, PAPER_BANNER, GOLD)
+                }, lp(10f))
+                if (surah != 1 && surah != 9) {
+                    pageBox.addView(tv(BISMILLAH, readerSize, PAPER_INK).apply {
+                        gravity = Gravity.CENTER
+                        typeface = fontQuran
+                    }, lp(8f))
+                }
+            }
+            pageBox.addView(tv("", readerSize, PAPER_INK).apply {
+                text = Mushaf.text(part, PAPER_INK, GOLD)
+                typeface = fontQuran
+                setLineSpacing(0f, 1.7f)
+                textDirection = View.TEXT_DIRECTION_RTL
+                if (Build.VERSION.SDK_INT >= 26) justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
+            }, lp(8f))
+            i = j
         }
-        card.addView(tv(name, 20f, ACCENT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP))
-        card.addView(tv(getString(R.string.quran_ayah_count, s.ayahs.size), 12f, MUTED).apply { gravity = Gravity.CENTER }, lp(4f))
-        if (s.number != 1 && s.number != 9) {
-            card.addView(tv(BISMILLAH, readerSize, SOFT).apply { gravity = Gravity.CENTER }, lp(22f))
-        }
-        val text = tv(s.ayahs.mapIndexed { i, a -> "$a \uFD3F${i + 1}\uFD3E" }.joinToString(" "), readerSize, READ_TEXT).apply {
-            setLineSpacing(0f, 1.9f)
-            textDirection = View.TEXT_DIRECTION_RTL
-            if (Build.VERSION.SDK_INT >= 26) justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
-        }
-        card.addView(text, lp(18f))
-        readerBody.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
-        readerBody.addView(tv(getString(R.string.wird_add), 13f, BG, true).apply {
-            gravity = Gravity.CENTER
-            background = pill(this@MainActivity, ACCENT, ACCENT)
-            setPaddingRelative(dpi(18f), dpi(10f), dpi(18f), dpi(10f))
-            setOnClickListener { addWird(10) }
-        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(16f) })
+        pageNum.text = "${arabicDigits(readerPage)} / ${arabicDigits(MUSHAF_PAGES)}"
     }
 
     // ---------- Refresh ----------
