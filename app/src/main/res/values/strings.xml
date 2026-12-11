@@ -41,4 +41,7 @@
     <string name="qibla_hint">Turn until the arrow points up</string>
     <string name="settings_lang">Language</string>
     <string name="settings_location">Prayer times are calculated on your phone from your location, so they work offline.</string>
+    <string name="quran_total">%1$d surahs</string>
+    <string name="quran_ayah_count">%1$d ayahs</string>
+    <string name="back">Back</string>
 </resources>

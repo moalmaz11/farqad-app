@@ -14,11 +14,13 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.text.Layout
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
@@ -35,6 +37,9 @@ import java.util.Locale
 private const val WIRD_TARGET = 50
 private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+private val READ_TEXT = android.graphics.Color.parseColor("#E9E4D6")
+private val READ_TINT = android.graphics.Color.argb(120, 10, 16, 28)
+private const val BISMILLAH = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
 
 class MainActivity : Activity(), SensorEventListener {
     private val prefs by lazy { getSharedPreferences("farqad", Context.MODE_PRIVATE) }
@@ -69,6 +74,11 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var compass: CompassView
     private lateinit var qiblaText: TextView
     private lateinit var tasbihText: TextView
+    private lateinit var readerBody: LinearLayout
+    private lateinit var readerTitle: TextView
+    private var readerSurah: Quran.Surah? = null
+    private var readerSize = 22f
+    private var currentScreen = 0
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -148,6 +158,7 @@ class MainActivity : Activity(), SensorEventListener {
         screens.add(buildQibla())
         screens.add(buildTasbih())
         screens.add(buildSettings())
+        screens.add(buildReader())
         for (s in screens) {
             content.addView(s, FrameLayout.LayoutParams(MATCH, MATCH))
             s.visibility = View.GONE
@@ -183,8 +194,15 @@ class MainActivity : Activity(), SensorEventListener {
     private val navScreen = listOf(0, 1, 2, 5)
 
     private fun showScreen(i: Int) {
+        currentScreen = i
         for ((j, s) in screens.withIndex()) s.visibility = if (j == i) View.VISIBLE else View.GONE
-        val active = navScreen.indexOf(i)
+        val active = when (i) {
+            0 -> 0
+            1, 6 -> 1
+            2 -> 2
+            5 -> 3
+            else -> -1
+        }
         for ((j, t) in navTabs.withIndex()) {
             if (j == active) {
                 t.background = pill(this, white(26), white(36))
@@ -195,6 +213,10 @@ class MainActivity : Activity(), SensorEventListener {
             }
         }
         if (i == 0) refreshAll()
+    }
+
+    override fun onBackPressed() {
+        if (currentScreen == 6) showScreen(1) else super.onBackPressed()
     }
 
     private fun page(): Pair<ScrollView, LinearLayout> {
@@ -383,28 +405,30 @@ class MainActivity : Activity(), SensorEventListener {
     private fun current(): String = prefs.getString("lang", "ar") ?: "ar"
 
     private fun buildQuran(): View {
+        val (sv, col) = page()
         val surahs = Quran.load(this)
-        val list = ListView(this).apply {
-            setBackgroundColor(BG)
-            clipToPadding = false
-            setPadding(dpi(22f), dpi(54f), dpi(22f), dpi(110f))
+        col.addView(tv(getString(R.string.nav_quran), 26f, TEXT, true))
+        col.addView(tv(getString(R.string.quran_total, surahs.size), 13f, MUTED), lp(2f))
+        for ((i, s) in surahs.withIndex()) {
+            val row = FrostedLayout(this, 18f, backdrop).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dpi(14f), dpi(12f), dpi(16f), dpi(12f))
+                setOnClickListener { openSurah(i) }
+            }
+            val num = FrameLayout(this).apply {
+                background = roundRect(this@MainActivity, 11f, white(18), white(26))
+                addView(tv(s.number.toString(), 13f, ACCENT, true).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(MATCH, MATCH))
+            }
+            row.addView(num, LinearLayout.LayoutParams(dpi(36f), dpi(36f)).apply { marginEnd = dpi(12f) })
+            val names = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            names.addView(tv(s.name, 16f, TEXT, true))
+            names.addView(tv(s.english, 12f, MUTED))
+            row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
+            row.addView(tv(getString(R.string.quran_ayah_count, s.ayahs.size), 12f, MUTED))
+            col.addView(row, lp(10f))
         }
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, surahs.map { "${it.number}. ${it.name}" })
-        list.setOnItemClickListener { _, _, pos, _ -> showSurah(surahs[pos]) }
-        return list
-    }
-
-    private fun showSurah(s: Quran.Surah) {
-        val body = tv(s.ayahs.mapIndexed { i, a -> "$a ﴿${i + 1}﴾" }.joinToString(" "), 20f, TEXT).apply {
-            setLineSpacing(0f, 1.6f)
-            setPadding(dpi(20f), dpi(12f), dpi(20f), dpi(20f))
-        }
-        AlertDialog.Builder(this)
-            .setTitle(s.name)
-            .setView(ScrollView(this).apply { addView(body) })
-            .setPositiveButton(R.string.wird_add) { _, _ -> addWird(10) }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        return sv
     }
 
     private fun buildAzkar(): View {
@@ -523,6 +547,80 @@ class MainActivity : Activity(), SensorEventListener {
             background = if (selected) pill(this@MainActivity, ACCENT, ACCENT) else pill(this@MainActivity, white(18), white(26))
             setOnClickListener { switchLang(code) }
         }
+    }
+
+    // ---------- Quran reader ----------
+
+    private fun buildReader(): View {
+        readerSize = prefs.getFloat("q_size", 22f)
+        val root = FrameLayout(this)
+        readerBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(16f), dpi(112f), dpi(16f), dpi(130f))
+        }
+        root.addView(ScrollView(this).apply { addView(readerBody) }, FrameLayout.LayoutParams(MATCH, MATCH))
+        val top = FrostedLayout(this, 22f, backdrop, navFill()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dpi(12f), dpi(44f), dpi(12f), dpi(12f))
+        }
+        top.addView(tv(getString(R.string.back), 13f, TEXT, true).apply {
+            setPaddingRelative(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            background = pill(this@MainActivity, white(18), white(26))
+            setOnClickListener { showScreen(1) }
+        })
+        readerTitle = tv("", 16f, ACCENT, true).apply { gravity = Gravity.CENTER }
+        top.addView(readerTitle, LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(sizeButton("A\u2212", -2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(6f) })
+        top.addView(sizeButton("A+", 2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(6f) })
+        root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
+        return root
+    }
+
+    private fun sizeButton(label: String, delta: Float): TextView = tv(label, 13f, TEXT, true).apply {
+        setPaddingRelative(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+        background = pill(this@MainActivity, white(18), white(26))
+        setOnClickListener { changeReaderSize(delta) }
+    }
+
+    private fun openSurah(index: Int) {
+        readerSurah = Quran.load(this)[index]
+        renderReader()
+        showScreen(6)
+    }
+
+    private fun changeReaderSize(delta: Float) {
+        readerSize = (readerSize + delta).coerceIn(16f, 34f)
+        prefs.edit().putFloat("q_size", readerSize).apply()
+        renderReader()
+    }
+
+    private fun renderReader() {
+        val s = readerSurah ?: return
+        readerTitle.text = s.name
+        readerBody.removeAllViews()
+        val card = FrostedLayout(this, 26f, backdrop, READ_TINT).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(20f), dpi(22f), dpi(20f), dpi(26f))
+        }
+        card.addView(tv(s.name, 20f, ACCENT, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH, WRAP))
+        card.addView(tv(getString(R.string.quran_ayah_count, s.ayahs.size), 12f, MUTED).apply { gravity = Gravity.CENTER }, lp(4f))
+        if (s.number != 1 && s.number != 9) {
+            card.addView(tv(BISMILLAH, readerSize, SOFT).apply { gravity = Gravity.CENTER }, lp(22f))
+        }
+        val text = tv(s.ayahs.mapIndexed { i, a -> "$a \uFD3F${i + 1}\uFD3E" }.joinToString(" "), readerSize, READ_TEXT).apply {
+            setLineSpacing(0f, 1.9f)
+            textDirection = View.TEXT_DIRECTION_RTL
+            if (Build.VERSION.SDK_INT >= 26) justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
+        }
+        card.addView(text, lp(18f))
+        readerBody.addView(card, LinearLayout.LayoutParams(MATCH, WRAP))
+        readerBody.addView(tv(getString(R.string.wird_add), 13f, BG, true).apply {
+            gravity = Gravity.CENTER
+            background = pill(this@MainActivity, ACCENT, ACCENT)
+            setPaddingRelative(dpi(18f), dpi(10f), dpi(18f), dpi(10f))
+            setOnClickListener { addWird(10) }
+        }, LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dpi(16f) })
     }
 
     // ---------- Refresh ----------

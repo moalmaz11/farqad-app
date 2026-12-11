@@ -41,4 +41,7 @@
     <string name="qibla_hint">حرّك الموبايل لحد ما السهم يبقى لفوق</string>
     <string name="settings_lang">اللغة</string>
     <string name="settings_location">مواقيت الصلاة بتتحسب على موبايلك حسب موقعك، فبتشتغل من غير نت.</string>
+    <string name="quran_total">%1$d سورة</string>
+    <string name="quran_ayah_count">%1$d آية</string>
+    <string name="back">رجوع</string>
 </resources>

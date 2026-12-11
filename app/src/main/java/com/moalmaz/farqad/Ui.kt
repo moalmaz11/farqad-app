@@ -253,7 +253,7 @@ class Backdrop {
         // true while the screen is being captured: frosted cards skip their own fill then
         var capturing = false
         private const val SCALE = 12
-        private const val MIN_GAP_MS = 33L
+        private const val MIN_GAP_MS = 0L
     }
 
     var root: View? = null
@@ -370,6 +370,12 @@ class FrostedLayout(c: Context, private val radius: Float, private val backdrop:
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         highlight = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(white(20), white(0)), null, Shader.TileMode.CLAMP)
+    }
+
+    // While the backdrop is captured, a card's own content is skipped so it never blurs into its own background
+    override fun dispatchDraw(canvas: Canvas) {
+        if (Backdrop.capturing) return
+        super.dispatchDraw(canvas)
     }
 
     override fun onDraw(canvas: Canvas) {
