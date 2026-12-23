@@ -28,6 +28,7 @@ import android.os.Looper
 import android.text.Editable
 import android.text.InputType
 import android.text.Layout
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.GestureDetector
 import android.view.Gravity
@@ -113,6 +114,7 @@ class MainActivity : Activity(), SensorEventListener {
     private val prayerDots = mutableMapOf<String, View>()
     private val azkarDots = mutableMapOf<String, View>()
     private val timeViews = mutableMapOf<String, TextView>()
+    private val timeSuffixViews = mutableMapOf<String, TextView>()
     private val prayerNameViews = mutableMapOf<String, TextView>()
     private val screens = mutableListOf<View>()
     private val scrollPages = mutableListOf<ScrollView>()
@@ -152,6 +154,7 @@ class MainActivity : Activity(), SensorEventListener {
     // System bar insets
     private var insetTop = 0
     private var insetBottom = 0
+    private var insetIme = 0
 
     // Location request cancellation
     private var locationCancel: CancellationSignal? = null
@@ -531,19 +534,23 @@ class MainActivity : Activity(), SensorEventListener {
         root.setOnApplyWindowInsetsListener { _, insets ->
             val top: Int
             val bottom: Int
+            val ime: Int
             if (Build.VERSION.SDK_INT >= 30) {
                 val bars = insets.getInsets(WindowInsets.Type.systemBars())
                 top = bars.top
                 bottom = bars.bottom
+                ime = insets.getInsets(WindowInsets.Type.ime()).bottom
             } else {
                 @Suppress("DEPRECATION")
                 top = insets.systemWindowInsetTop
                 @Suppress("DEPRECATION")
                 bottom = insets.systemWindowInsetBottom
+                ime = 0
             }
-            if (top != insetTop || bottom != insetBottom) {
+            if (top != insetTop || bottom != insetBottom || ime != insetIme) {
                 insetTop = top
                 insetBottom = bottom
+                insetIme = ime
                 applyInsets()
                 backdrop.markDirty()
             }
@@ -559,29 +566,25 @@ class MainActivity : Activity(), SensorEventListener {
         val navLp = navBar.layoutParams as FrameLayout.LayoutParams
         navLp.bottomMargin = insetBottom + dpi(14f)
         navBar.layoutParams = navLp
+        navBar.visibility = if (currentScreen == SCREEN_READER || insetIme > insetBottom) View.GONE else View.VISIBLE
 
         for (sv in scrollPages) {
             val child = sv.getChildAt(0) ?: continue
             child.setPadding(dpi(20f), insetTop + dpi(16f), dpi(20f), insetBottom + dpi(98f))
         }
-        // Quran screen uses a non-ScrollView LinearLayout
+        // Quran screen uses a non-ScrollView LinearLayout; respect keyboard inset when searching
         val quranView = screens.getOrNull(SCREEN_QURAN)
-        quranView?.setPadding(dpi(20f), insetTop + dpi(16f), dpi(20f), insetBottom + dpi(92f))
+        val quranBottom = if (insetIme > insetBottom) insetIme + dpi(12f) else insetBottom + dpi(92f)
+        quranView?.setPadding(dpi(20f), insetTop + dpi(16f), dpi(20f), quranBottom)
 
-        // Reader full-screen insets
+        // Reader full-screen insets (paper sits inside vertical LinearLayout, so overlap is impossible)
         if (::readerTopBar.isInitialized) {
             readerTopBar.setPadding(dpi(12f), insetTop + dpi(10f), dpi(12f), dpi(10f))
         }
         if (::readerBottomBar.isInitialized) {
-            val bLp = readerBottomBar.layoutParams as FrameLayout.LayoutParams
+            val bLp = readerBottomBar.layoutParams as LinearLayout.LayoutParams
             bLp.bottomMargin = insetBottom + dpi(12f)
             readerBottomBar.layoutParams = bLp
-        }
-        if (::readerPaper.isInitialized) {
-            val pLp = readerPaper.layoutParams as FrameLayout.LayoutParams
-            pLp.topMargin = insetTop + dpi(74f)
-            pLp.bottomMargin = insetBottom + dpi(82f)
-            readerPaper.layoutParams = pLp
         }
     }
 
@@ -607,8 +610,15 @@ class MainActivity : Activity(), SensorEventListener {
     private fun showScreen(i: Int) {
         currentScreen = i
         for ((j, s) in screens.withIndex()) s.visibility = if (j == i) View.VISIBLE else View.GONE
-        // Hide bottom nav inside full-screen Mushaf reader
-        navBar.visibility = if (i == SCREEN_READER) View.GONE else View.VISIBLE
+        if (i != SCREEN_QURAN) {
+            currentFocus?.let { focused ->
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(focused.windowToken, 0)
+                focused.clearFocus()
+            }
+        }
+        // Hide bottom nav inside full-screen Mushaf reader or while keyboard is visible
+        navBar.visibility = if (i == SCREEN_READER || insetIme > insetBottom) View.GONE else View.VISIBLE
         val active = when (i) {
             SCREEN_HOME -> 0
             SCREEN_QURAN, SCREEN_READER -> 1
@@ -696,8 +706,13 @@ class MainActivity : Activity(), SensorEventListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        heroTop.addView(tv(getString(R.string.next_prayer), 13f, ACCENT, true), LinearLayout.LayoutParams(0, WRAP, 1f))
+        heroTop.addView(
+            tv(getString(R.string.next_prayer), 13f, ACCENT, true),
+            LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dpi(8f) }
+        )
         locText = tv("", 12f, MUTED).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setPaddingRelative(dpi(8f), dpi(4f), dpi(8f), dpi(4f))
             background = pill(this@MainActivity, white(12), white(24))
             setOnClickListener { showCityPicker() }
@@ -705,8 +720,9 @@ class MainActivity : Activity(), SensorEventListener {
         heroTop.addView(locText)
         hero.addView(heroTop)
 
-        countdown = tv("--:--:--", 52f, TEXT).apply {
+        countdown = tv("--:--:--", 48f, TEXT).apply {
             typeface = fontLight
+            maxLines = 1
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.START
             setPaddingRelative(0, dpi(10f), 0, 0)
@@ -780,17 +796,26 @@ class MainActivity : Activity(), SensorEventListener {
                     toggle("p_${today()}_$k")
                 }
             }
-            val label = tv(getString(if (k == "sunrise") R.string.sunrise else prayerRes(k)), 11f, MUTED).apply {
+            val label = tv(getString(if (k == "sunrise") R.string.sunrise else prayerRes(k)), 10.5f, MUTED).apply {
                 gravity = Gravity.CENTER
+                maxLines = 1
             }
             prayerNameViews[k] = label
             cell.addView(label)
-            val time = tv("--:--", 12f, TEXT, true).apply {
+            val time = tv("--:--", 11.5f, TEXT, true).apply {
                 layoutDirection = View.LAYOUT_DIRECTION_LTR
                 gravity = Gravity.CENTER
+                maxLines = 1
             }
             timeViews[k] = time
             cell.addView(time)
+            val suffix = tv("", 9.5f, MUTED).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+                visibility = View.GONE
+            }
+            timeSuffixViews[k] = suffix
+            cell.addView(suffix)
             prayerRow.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
         tracker.addView(prayerRow)
@@ -806,11 +831,11 @@ class MainActivity : Activity(), SensorEventListener {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dpi(8f), dpi(8f), dpi(8f), dpi(8f))
+                setPadding(dpi(6f), dpi(8f), dpi(6f), dpi(8f))
                 val dot = View(this@MainActivity).apply { background = dotDrawable(this@MainActivity, false) }
                 azkarDots[k] = dot
-                addView(dot, LinearLayout.LayoutParams(dpi(9f), dpi(9f)).apply { marginEnd = dpi(5f) })
-                addView(tv(getString(azkarRes(k)), 12f, SOFT))
+                addView(dot, LinearLayout.LayoutParams(dpi(9f), dpi(9f)).apply { marginEnd = dpi(4f) })
+                addView(tv(getString(azkarRes(k)), 11.5f, SOFT).apply { maxLines = 1 })
                 setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     toggle("z_${today()}_$k")
@@ -840,7 +865,8 @@ class MainActivity : Activity(), SensorEventListener {
         val wird = FrostedLayout(this, 24f, backdrop).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(16f), 0, dpi(16f), 0)
+            minimumHeight = dpi(78f)
+            setPadding(dpi(16f), dpi(12f), dpi(16f), dpi(12f))
             setOnClickListener { openPage(readerPage) }
         }
         val ringBox = FrameLayout(this)
@@ -856,33 +882,38 @@ class MainActivity : Activity(), SensorEventListener {
         wirdTitles.addView(tv(getString(R.string.wird_title), 15f, TEXT, true))
         wirdSub = tv(getString(R.string.wird_sub), 12f, MUTED).apply { setPaddingRelative(0, dpi(2f), 0, 0) }
         wirdTitles.addView(wirdSub)
-        wird.addView(wirdTitles, LinearLayout.LayoutParams(0, WRAP, 1f))
+        wird.addView(wirdTitles, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginEnd = dpi(8f) })
         wirdBtn = tv(getString(R.string.start), 13f, BG, true).apply {
             gravity = Gravity.CENTER
+            maxLines = 1
             background = pill(this@MainActivity, ACCENT, ACCENT)
-            setPadding(dpi(18f), dpi(9f), dpi(18f), dpi(9f))
+            setPadding(dpi(16f), dpi(9f), dpi(16f), dpi(9f))
             setOnClickListener { openPage(readerPage) }
         }
         wird.addView(wirdBtn)
-        col.addView(wird, LinearLayout.LayoutParams(MATCH, dpi(78f)).apply { topMargin = dpi(12f) })
+        col.addView(wird, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(12f) })
 
         return sv
     }
 
-    private fun tileParams(first: Boolean) = LinearLayout.LayoutParams(0, dpi(96f), 1f).apply {
+    private fun tileParams(first: Boolean) = LinearLayout.LayoutParams(0, WRAP, 1f).apply {
         if (first) marginEnd = dpi(12f)
     }
 
     private fun tile(kind: Int, title: Int, sub: Int, screen: Int): View = FrostedLayout(this, 22f, backdrop).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dpi(14f), dpi(14f), dpi(14f), dpi(12f))
+        minimumHeight = dpi(108f)
+        setPadding(dpi(14f), dpi(14f), dpi(14f), dpi(14f))
         val box = FrameLayout(this@MainActivity).apply {
             background = roundRect(this@MainActivity, 11f, white(18), white(26))
             addView(IconView(this@MainActivity, kind, ACCENT), FrameLayout.LayoutParams(dpi(18f), dpi(18f), Gravity.CENTER))
         }
         addView(box, LinearLayout.LayoutParams(dpi(34f), dpi(34f)))
-        addView(tv(getString(title), 15f, TEXT, true), LinearLayout.LayoutParams(WRAP, WRAP).apply { topMargin = dpi(10f) })
-        addView(tv(getString(sub), 11f, MUTED).apply { maxLines = 1 })
+        addView(tv(getString(title), 15f, TEXT, true).apply { maxLines = 1 }, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(10f) })
+        addView(tv(getString(sub), 11f, MUTED).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
         setOnClickListener { showScreen(screen) }
     }
 
@@ -1069,7 +1100,10 @@ class MainActivity : Activity(), SensorEventListener {
             }
             card.addView(tv(getString(R.string.continue_reading), 11f, ACCENT, true))
             val title = if (sName.isNotEmpty()) "$sName · $pStr" else pStr
-            card.addView(tv(title, 15f, TEXT, true).apply { maxLines = 1 })
+            card.addView(tv(title, 15f, TEXT, true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
             card.addView(tv(getString(R.string.juz_label, juz), 11f, SOFT))
             row.addView(
                 card,
@@ -1087,8 +1121,14 @@ class MainActivity : Activity(), SensorEventListener {
                 setPadding(dpi(14f), dpi(12f), dpi(14f), dpi(12f))
                 setOnClickListener { openPage(bookmarkPage) }
             }
-            bmCard.addView(tv(getString(R.string.bookmarked_page, pStr), 12f, Color.parseColor("#F5D78E"), true))
-            bmCard.addView(tv(Quran.pageSurahName(this, bookmarkPage), 13f, TEXT, true).apply { maxLines = 1 })
+            bmCard.addView(tv(getString(R.string.bookmarked_page, pStr), 12f, Color.parseColor("#F5D78E"), true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            bmCard.addView(tv(Quran.pageSurahName(this, bookmarkPage), 13f, TEXT, true).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
             row.addView(bmCard, LinearLayout.LayoutParams(0, MATCH, 0.85f))
         }
         continueBox.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -1636,8 +1676,71 @@ class MainActivity : Activity(), SensorEventListener {
     }
 
     private fun buildReader(): View {
-        val root = FrameLayout(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
 
+        // Top reader bar (row 1: Back, Surah/Juz title, Bookmark — plenty of room for Arabic surah names)
+        val top = FrostedLayout(this, 0f, backdrop, navFill()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dpi(12f), dpi(36f), dpi(12f), dpi(10f))
+        }
+        val titleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        titleRow.addView(tv(getString(R.string.back), 13f, TEXT, true).apply {
+            setPaddingRelative(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
+            background = pill(this@MainActivity, white(18), white(26))
+            setOnClickListener { showScreen(SCREEN_QURAN) }
+        })
+        val mid = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dpi(8f), 0, dpi(8f), 0)
+        }
+        readerTopTitle = tv(getString(R.string.mushaf_title), 16f, ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        readerTopSub = tv("", 11f, MUTED).apply {
+            gravity = Gravity.CENTER
+            maxLines = 1
+        }
+        mid.addView(readerTopTitle)
+        mid.addView(readerTopSub)
+        titleRow.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        readerBookmarkBtn = tv("☆", 16f, TEXT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(11f), dpi(5f), dpi(11f), dpi(5f))
+            background = pill(this@MainActivity, white(18), white(26))
+            setOnClickListener { toggleBookmark() }
+        }
+        titleRow.addView(readerBookmarkBtn)
+        top.addView(titleRow)
+
+        // Row 2: slim controls strip (theme toggle + font size)
+        val toolsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        readerNightBtn = tv(if (readerNight) "☀" else "☾", 14f, TEXT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(14f), dpi(5f), dpi(14f), dpi(5f))
+            background = pill(this@MainActivity, white(18), white(26))
+            setOnClickListener { toggleReaderNight() }
+        }
+        toolsRow.addView(readerNightBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dpi(8f) })
+        toolsRow.addView(sizeButton("A−", -2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginEnd = dpi(8f) })
+        toolsRow.addView(sizeButton("A+", 2f))
+        top.addView(toolsRow, lp(8f))
+
+        readerTopBar = top
+        root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // Paper fills all remaining height between top bar and bottom bar — overlap is impossible
         readerPaper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = paperDrawable()
@@ -1676,60 +1779,12 @@ class MainActivity : Activity(), SensorEventListener {
             setOnClickListener { showJumpPageDialog() }
         }
         readerPaper.addView(pageNum, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(4f) })
-        root.addView(readerPaper, FrameLayout.LayoutParams(MATCH, MATCH).apply {
-            topMargin = dpi(86f)
-            bottomMargin = dpi(86f)
+        root.addView(readerPaper, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
+            topMargin = dpi(8f)
+            bottomMargin = dpi(8f)
             leftMargin = dpi(10f)
             rightMargin = dpi(10f)
         })
-
-        // Top reader bar
-        val top = FrostedLayout(this, 0f, backdrop, navFill()).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(12f), dpi(36f), dpi(12f), dpi(10f))
-        }
-        top.addView(tv(getString(R.string.back), 13f, TEXT, true).apply {
-            setPaddingRelative(dpi(12f), dpi(7f), dpi(12f), dpi(7f))
-            background = pill(this@MainActivity, white(18), white(26))
-            setOnClickListener { showScreen(SCREEN_QURAN) }
-        })
-        val mid = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        readerTopTitle = tv(getString(R.string.mushaf_title), 15f, ACCENT, true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        readerTopSub = tv("", 11f, MUTED).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-        }
-        mid.addView(readerTopTitle)
-        mid.addView(readerTopSub)
-        top.addView(mid, LinearLayout.LayoutParams(0, WRAP, 1f))
-
-        readerBookmarkBtn = tv("☆", 15f, TEXT, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
-            background = pill(this@MainActivity, white(18), white(26))
-            setOnClickListener { toggleBookmark() }
-        }
-        top.addView(readerBookmarkBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(4f) })
-
-        readerNightBtn = tv(if (readerNight) "☀" else "☾", 14f, TEXT, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dpi(9f), dpi(5f), dpi(9f), dpi(5f))
-            background = pill(this@MainActivity, white(18), white(26))
-            setOnClickListener { toggleReaderNight() }
-        }
-        top.addView(readerNightBtn, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(4f) })
-
-        top.addView(sizeButton("A−", -2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(4f) })
-        top.addView(sizeButton("A+", 2f), LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dpi(4f) })
-        readerTopBar = top
-        root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
         // Bottom reader bar
         val bottom = FrostedLayout(this, 24f, backdrop, navFill()).apply {
@@ -1741,8 +1796,8 @@ class MainActivity : Activity(), SensorEventListener {
         bottom.addView(pageButton(getString(R.string.wird_add), 0), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
         bottom.addView(pageButton(getString(R.string.next_page), 1), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
         readerBottomBar = bottom
-        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
-            bottomMargin = dpi(16f)
+        root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            bottomMargin = dpi(12f)
             leftMargin = dpi(12f)
             rightMargin = dpi(12f)
         })
@@ -2078,7 +2133,14 @@ class MainActivity : Activity(), SensorEventListener {
         val now = Calendar.getInstance(locationTz)
         times = PrayerCalc.times(lat, lng, now, currentMethod(), locationTz)
         timesDay = today()
-        for (k in rowKeys) timeViews[k]?.text = fmt(times[k])
+        for (k in rowKeys) {
+            val (main, suffix) = fmtParts(times[k])
+            timeViews[k]?.text = main
+            timeSuffixViews[k]?.apply {
+                text = suffix
+                visibility = if (suffix.isEmpty()) View.GONE else View.VISIBLE
+            }
+        }
         if (::locText.isInitialized) locText.text = locationLabel()
         val q = PrayerCalc.qibla(lat, lng)
         if (::compass.isInitialized) compass.qibla = q.toFloat()
@@ -2086,8 +2148,8 @@ class MainActivity : Activity(), SensorEventListener {
         updateCountdown()
     }
 
-    private fun fmt(min: Int?): String {
-        if (min == null) return "--:--"
+    private fun fmtParts(min: Int?): Pair<String, String> {
+        if (min == null) return "--:--" to ""
         val h24 = (min / 60) % 24
         val m = min % 60
         return if (prefs.getBoolean("use_12h", true)) {
@@ -2097,9 +2159,9 @@ class MainActivity : Activity(), SensorEventListener {
                 h24 > 12 -> h24 - 12
                 else -> h24
             }
-            String.format(Locale.US, "%d:%02d %s", h12, m, suffix)
+            String.format(Locale.US, "%d:%02d", h12, m) to suffix
         } else {
-            String.format(Locale.US, "%02d:%02d", h24, m)
+            String.format(Locale.US, "%02d:%02d", h24, m) to ""
         }
     }
 
@@ -2127,6 +2189,7 @@ class MainActivity : Activity(), SensorEventListener {
             val isNext = k == nextKey
             prayerNameViews[k]?.setTextColor(if (isNext) ACCENT else MUTED)
             timeViews[k]?.setTextColor(if (isNext) ACCENT else TEXT)
+            timeSuffixViews[k]?.setTextColor(if (isNext) ACCENT else MUTED)
         }
     }
 

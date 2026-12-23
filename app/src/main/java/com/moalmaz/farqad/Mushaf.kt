@@ -93,7 +93,7 @@ object Mushaf {
             // Non-breaking space prevents the ayah marker from wrapping alone onto the next line
             sb.append('\u00A0')
             val mark = sb.length
-            sb.append('\u200C')
+            sb.append('\uFFFC')
             sb.setSpan(
                 AyahMarker(a.inSurah, ring, ink, digitTypeface),
                 mark,
