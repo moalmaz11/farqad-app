@@ -6,7 +6,12 @@ import org.json.JSONObject
 // Reads the Quran text bundled in assets/quran.json (downloaded during the build)
 object Quran {
     // One ayah: surah number, its number inside the surah, Uthmani text, Madinah mushaf page, and juz
-    class Ayah(val surah: Int, val inSurah: Int, val text: String, val page: Int, val juz: Int)
+    class Ayah(val surah: Int, val inSurah: Int, val text: String, val page: Int, val juz: Int) {
+        val searchText: String = searchNormalize(text)
+        val searchTextImlai: String = searchNormalizeImlai(text)
+    }
+
+    class AyahHit(val surahName: String, val ayah: Ayah)
 
     class Surah(
         val number: Int,
@@ -18,13 +23,16 @@ object Quran {
         val firstPage: Int,
         val firstJuz: Int
     ) {
-        val searchAr: String = Quran.searchNormalize(displayName)
+        val searchAr: String = searchNormalize(displayName)
         val searchEn: String = english.lowercase(java.util.Locale.US)
     }
 
     private const val BISMILLAH_PLAIN = "بسم الله الرحمن الرحيم"
     private val WHITESPACE = Regex("\\s+")
+    private val WAW_DAGGER_TA = Regex("و\u0670(?=[ةه])")
+    private val MULTI_ALEF = Regex("ا{2,}")
     @Volatile private var cache: List<Surah>? = null
+    @Volatile private var allAyahs: List<Ayah> = emptyList()
     @Volatile private var pages: Map<Int, List<Ayah>> = emptyMap()
     @Volatile var loadFailed: Boolean = false
         private set
@@ -32,6 +40,11 @@ object Quran {
     private fun isDiacritic(c: Char): Boolean {
         val code = c.code
         return code in 0x064B..0x065F || code == 0x0670 || code in 0x06D6..0x06ED
+    }
+
+    private fun isDiacriticKeepUthmani(c: Char): Boolean {
+        val code = c.code
+        return code in 0x064B..0x065F || (code in 0x06D6..0x06ED && code != 0x06E6)
     }
 
     // Letters only: no harakat, no BOM, no tatweel, and alef wasla becomes a plain alef
@@ -54,11 +67,29 @@ object Quran {
                     'أ', 'إ', 'آ', 'ٱ' -> 'ا'
                     'ة' -> 'ه'
                     'ى' -> 'ي'
+                    'ؤ' -> 'و'
+                    'ئ' -> 'ي'
                     else -> c
                 }
             )
         }
         return sb.toString().replace(WHITESPACE, " ").trim()
+    }
+
+    // Expands Uthmani spellings (e.g. ٱلسَّمَٰوَٰتِ -> السماوات, ٱلصَّلَوٰةَ -> الصلاه, إِبْرَٰهِۦمَ -> ابراهيم)
+    fun searchNormalizeImlai(s: String): String {
+        val sb = StringBuilder(s.length)
+        for (c in s) {
+            if (c == '\uFEFF' || c == '\u0640' || isDiacriticKeepUthmani(c)) continue
+            sb.append(c)
+        }
+        val expanded = sb.toString()
+            .replace(WAW_DAGGER_TA, "ا")
+            .replace('\u06E6', 'ي')
+            .replace("ى\u0670", "ا")
+            .replace('\u0670', 'ا')
+            .replace(MULTI_ALEF, "ا")
+        return searchNormalize(expanded)
     }
 
     // Clean surah name for headers and lists: keeps alef madda (آ), removes tatweel and harakat
@@ -88,7 +119,6 @@ object Quran {
         }
         if (letters < target.length) return clean
         if (plain(clean.substring(0, idx)) != target) return clean
-        // Consume diacritics attached to the final letter of الرَّحِيمِ (prevents a dangling kasra)
         while (idx < clean.length && isDiacritic(clean[idx])) idx++
         return clean.substring(idx).trimStart()
     }
@@ -138,10 +168,12 @@ object Quran {
                 )
             }
             cache = surahs
+            allAyahs = all
             pages = all.groupBy { it.page }
             loadFailed = false
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             cache = emptyList()
+            allAyahs = emptyList()
             pages = emptyMap()
             loadFailed = true
         }
@@ -152,7 +184,6 @@ object Quran {
         return cache.orEmpty()
     }
 
-    // Ayahs of one mushaf page, in reading order
     fun pageAyahs(ctx: Context, page: Int): List<Ayah> {
         ensureLoaded(ctx)
         return pages[page].orEmpty()
@@ -178,5 +209,22 @@ object Quran {
                 (qAr.isNotEmpty() && s.searchAr.contains(qAr)) ||
                 s.searchEn.contains(qEn)
         }
+    }
+
+    // Search inside all 6,236 ayahs ignoring harakat/hamzas and handling Uthmani spelling differences
+    fun searchAyahs(ctx: Context, query: String, limit: Int = 60): List<AyahHit> {
+        val qNorm = searchNormalize(query)
+        if (qNorm.length < 2) return emptyList()
+        ensureLoaded(ctx)
+        val surahs = cache.orEmpty()
+        val hits = ArrayList<AyahHit>()
+        for (a in allAyahs) {
+            if (a.searchText.contains(qNorm) || a.searchTextImlai.contains(qNorm)) {
+                val sName = surahs.getOrNull(a.surah - 1)?.displayName ?: ""
+                hits.add(AyahHit(sName, a))
+                if (hits.size >= limit) break
+            }
+        }
+        return hits
     }
 }

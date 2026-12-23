@@ -1,12 +1,9 @@
 package com.moalmaz.farqad
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -21,14 +18,20 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-val BG: Int = Color.parseColor("#050A14")
-val TEXT: Int = Color.parseColor("#EEF4FF")
-val SOFT: Int = Color.parseColor("#C9D6EE")
-val MUTED: Int = Color.parseColor("#8E9BB5")
+val BG: Int = Color.parseColor("#060B16")
+val SURFACE: Int = Color.argb(212, 16, 25, 42)
+val SURFACE_SOFT: Int = Color.argb(188, 15, 24, 40)
+val NAV_BG: Int = Color.argb(238, 11, 18, 32)
+val BORDER: Int = Color.argb(56, 170, 200, 245)
+val BORDER_SOFT: Int = Color.argb(38, 255, 255, 255)
+val TEXT: Int = Color.parseColor("#F1F5FF")
+val SOFT: Int = Color.parseColor("#C7D4EC")
+val MUTED: Int = Color.parseColor("#8D9DB8")
 val ACCENT: Int = Color.parseColor("#5EEAD4")
+val ACCENT_SOFT: Int = Color.argb(46, 94, 234, 212)
 val VIOLET: Int = Color.parseColor("#7C5CFF")
 val CYAN: Int = Color.parseColor("#22D3EE")
-val HERO_TINT: Int = Color.argb(199, 14, 21, 36)
+val HERO_TINT: Int = Color.argb(226, 13, 22, 39)
 
 fun white(alpha: Int): Int = Color.argb(alpha, 255, 255, 255)
 fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
@@ -40,7 +43,7 @@ fun roundRect(ctx: Context, r: Float, fill: Int, stroke: Int, strokeDp: Float = 
     setStroke(maxOf(1, ctx.dpi(strokeDp)), stroke)
 }
 
-fun pill(ctx: Context, fill: Int, stroke: Int = white(31)): GradientDrawable = roundRect(ctx, 999f, fill, stroke)
+fun pill(ctx: Context, fill: Int, stroke: Int = BORDER_SOFT): GradientDrawable = roundRect(ctx, 999f, fill, stroke)
 
 fun circleDrawable(ctx: Context, fill: Int, stroke: Int): GradientDrawable = GradientDrawable().apply {
     shape = GradientDrawable.OVAL
@@ -48,22 +51,25 @@ fun circleDrawable(ctx: Context, fill: Int, stroke: Int): GradientDrawable = Gra
     setStroke(maxOf(1, ctx.dpi(1f)), stroke)
 }
 
-// Glass card drawable for lightweight recycled rows (e.g. Quran surah list)
-fun glass(ctx: Context, r: Float, fillAlpha: Int = 18, strokeAlpha: Int = 28): LayerDrawable {
+// Glass card drawable for lightweight recycled rows
+fun glass(ctx: Context, r: Float, fillColor: Int = SURFACE_SOFT, strokeColor: Int = BORDER_SOFT): LayerDrawable {
     val base = GradientDrawable().apply {
-        setColor(white(fillAlpha))
+        setColor(fillColor)
         cornerRadius = ctx.dpf(r)
-        setStroke(maxOf(1, ctx.dpi(1f)), white(strokeAlpha))
+        setStroke(maxOf(1, ctx.dpi(1f)), strokeColor)
     }
-    val shine = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(white(18), white(0))).apply {
+    val shine = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(white(16), white(0))).apply {
         cornerRadius = ctx.dpf(r)
     }
     return LayerDrawable(arrayOf<Drawable>(base, shine))
 }
 
-// Hero border: 1dp gradient edge (135 degrees) around the inner dark glass
+// Hero border: subtle angled sheen around the primary card
 fun heroBorder(ctx: Context, r: Float): GradientDrawable =
-    GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(white(71), white(10), white(36))).apply {
+    GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(Color.argb(120, 94, 234, 212), white(18), Color.argb(72, 124, 92, 255))
+    ).apply {
         cornerRadius = ctx.dpf(r)
     }
 
@@ -73,7 +79,7 @@ fun dotDrawable(ctx: Context, on: Boolean): GradientDrawable = GradientDrawable(
         setColor(ACCENT)
     } else {
         setColor(Color.TRANSPARENT)
-        setStroke(maxOf(1, ctx.dpi(1.5f)), ACCENT)
+        setStroke(maxOf(1, ctx.dpi(1.6f)), Color.argb(160, 94, 234, 212))
     }
 }
 
@@ -83,7 +89,7 @@ private fun makeGlow(cx: Float, cy: Float, r: Float, color: Int, alpha: Int): Ra
     return RadialGradient(cx, cy, r, intArrayOf(solid, clear), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
 }
 
-// Three soft light blobs behind the screen; shaders are cached per size to avoid per-frame allocations
+// Soft ambient aurora background; cached per view size for zero per-frame allocations
 class AuroraView(c: Context) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var g1: RadialGradient? = null
@@ -97,12 +103,12 @@ class AuroraView(c: Context) : View(c) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
         val d = resources.displayMetrics.density
-        c1x = 50f * d; c1y = 60f * d; r1 = 175f * d
-        c2x = w.toFloat(); c2y = 370f * d; r2 = 165f * d
-        c3x = 145f * d; c3y = h - 25f * d; r3 = 155f * d
-        g1 = makeGlow(c1x, c1y, r1, ACCENT, 58)
-        g2 = makeGlow(c2x, c2y, r2, VIOLET, 54)
-        g3 = makeGlow(c3x, c3y, r3, CYAN, 28)
+        c1x = 40f * d; c1y = 55f * d; r1 = 210f * d
+        c2x = w.toFloat() - 20f * d; c2y = 360f * d; r2 = 190f * d
+        c3x = w * 0.45f; c3y = h - 40f * d; r3 = 180f * d
+        g1 = makeGlow(c1x, c1y, r1, ACCENT, 52)
+        g2 = makeGlow(c2x, c2y, r2, VIOLET, 48)
+        g3 = makeGlow(c3x, c3y, r3, CYAN, 26)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -112,12 +118,12 @@ class AuroraView(c: Context) : View(c) {
     }
 }
 
-// Line icons drawn in a 24x24 grid:
-// 0 book, 1 sun, 2 compass, 3 beads, 4 flame, 5 gear, 6 moon, 7 search, 8 pin, 9 refresh
+// Vector line icons on a 24x24 grid:
+// 0 book, 1 sun, 2 compass, 3 beads, 4 flame, 5 gear, 6 moon, 7 search, 8 bell, 9 home, 10 close
 class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.8f
+        strokeWidth = 1.9f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
         this.color = color
@@ -126,13 +132,14 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
     private val beads = listOf(12f to 4.5f, 18.5f to 8.3f, 18.5f to 15.7f, 12f to 19.5f, 5.5f to 15.7f, 5.5f to 8.3f)
 
     fun setTint(color: Int) {
+        if (paint.color == color) return
         paint.color = color
         invalidate()
     }
 
     private fun buildPath(): Path = Path().apply {
         when (kind) {
-            0 -> {
+            0 -> { // Open book (Quran)
                 moveTo(3f, 5.5f)
                 cubicTo(5.5f, 4.5f, 8.5f, 4.5f, 12f, 6.5f)
                 cubicTo(15.5f, 4.5f, 18.5f, 4.5f, 21f, 5.5f)
@@ -143,7 +150,7 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
                 moveTo(12f, 6.5f)
                 lineTo(12f, 19.5f)
             }
-            1 -> {
+            1 -> { // Sun (Adhkar)
                 val s = floatArrayOf(
                     12f, 2.5f, 12f, 4.5f, 12f, 19.5f, 12f, 21.5f,
                     4.6f, 4.6f, 6f, 6f, 18f, 18f, 19.4f, 19.4f,
@@ -157,14 +164,14 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
                     i += 4
                 }
             }
-            2 -> {
+            2 -> { // Compass needle (Qibla)
                 moveTo(15.5f, 8.5f)
                 lineTo(13.5f, 13.5f)
                 lineTo(8.5f, 15.5f)
                 lineTo(10.5f, 10.5f)
                 close()
             }
-            4 -> {
+            4 -> { // Flame (Streak)
                 moveTo(12f, 3f)
                 cubicTo(13f, 6f, 16f, 8f, 16f, 12f)
                 cubicTo(16f, 15.5f, 14.2f, 17.5f, 12f, 17.5f)
@@ -174,32 +181,40 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
                 cubicTo(12f, 9.5f, 11f, 6f, 12f, 3f)
                 close()
             }
-            6 -> { // Crescent moon
-                moveTo(19f, 14.5f)
-                cubicTo(17.5f, 18f, 13.5f, 20f, 9.8f, 18.8f)
-                cubicTo(6f, 17.6f, 4f, 13.6f, 5.2f, 9.8f)
-                cubicTo(6f, 7.2f, 8f, 5.4f, 10.6f, 4.9f)
-                cubicTo(9f, 7.6f, 9.5f, 11.2f, 12f, 13.4f)
-                cubicTo(14.1f, 15.2f, 16.8f, 15.5f, 19f, 14.5f)
-                close()
-            }
             7 -> { // Search
                 moveTo(16.2f, 16.2f)
                 lineTo(20.5f, 20.5f)
             }
-            8 -> { // Location pin
-                moveTo(12f, 21f)
-                cubicTo(12f, 21f, 18f, 15.2f, 18f, 10.5f)
-                cubicTo(18f, 7.2f, 15.3f, 4.5f, 12f, 4.5f)
-                cubicTo(8.7f, 4.5f, 6f, 7.2f, 6f, 10.5f)
-                cubicTo(6f, 15.2f, 12f, 21f, 12f, 21f)
+            8 -> { // Bell (Prayer notifications)
+                moveTo(6f, 16f)
+                lineTo(6f, 11f)
+                cubicTo(6f, 7.2f, 8.7f, 4.5f, 12f, 4.5f)
+                cubicTo(15.3f, 4.5f, 18f, 7.2f, 18f, 11f)
+                lineTo(18f, 16f)
+                lineTo(20f, 18f)
+                lineTo(4f, 18f)
                 close()
+                moveTo(10f, 20f)
+                cubicTo(10.5f, 21.2f, 13.5f, 21.2f, 14f, 20f)
             }
-            9 -> { // Refresh arrow
-                addArc(RectF(5f, 5f, 19f, 19f), -40f, 290f)
-                moveTo(15.5f, 4.8f)
-                lineTo(18.8f, 8.2f)
-                lineTo(14.2f, 9.2f)
+            9 -> { // Home
+                moveTo(3.5f, 10.5f)
+                lineTo(12f, 3.5f)
+                lineTo(20.5f, 10.5f)
+                moveTo(5.5f, 9.5f)
+                lineTo(5.5f, 19.5f)
+                lineTo(18.5f, 19.5f)
+                lineTo(18.5f, 9.5f)
+                moveTo(9.8f, 19.5f)
+                lineTo(9.8f, 14f)
+                lineTo(14.2f, 14f)
+                lineTo(14.2f, 19.5f)
+            }
+            10 -> { // Close X
+                moveTo(6f, 6f)
+                lineTo(18f, 18f)
+                moveTo(18f, 6f)
+                lineTo(6f, 18f)
             }
             else -> {}
         }
@@ -210,7 +225,7 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
         canvas.save()
         canvas.scale(width / 24f, height / 24f)
         when (kind) {
-            0, 4, 6, 9 -> canvas.drawPath(iconPath, paint)
+            0, 4, 8, 9, 10 -> canvas.drawPath(iconPath, paint)
             1 -> {
                 canvas.drawCircle(12f, 12f, 4f, paint)
                 canvas.drawPath(iconPath, paint)
@@ -226,13 +241,9 @@ class IconView(c: Context, private val kind: Int, color: Int) : View(c) {
                 canvas.drawCircle(11f, 11f, 6.5f, paint)
                 canvas.drawPath(iconPath, paint)
             }
-            8 -> {
-                canvas.drawPath(iconPath, paint)
-                canvas.drawCircle(12f, 10.5f, 2.2f, paint)
-            }
-            else -> {
-                canvas.drawCircle(12f, 12f, 3f, paint)
-                canvas.drawCircle(12f, 12f, 8f, paint)
+            else -> { // Gear
+                canvas.drawCircle(12f, 12f, 3.2f, paint)
+                canvas.drawCircle(12f, 12f, 7.8f, paint)
             }
         }
         canvas.restore()
@@ -251,7 +262,7 @@ class RingView(c: Context, color: Int, strokeDp: Float = 5f) : View(c) {
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = c.dpf(strokeDp)
-        this.color = white(26)
+        this.color = white(28)
     }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -277,7 +288,6 @@ class RingView(c: Context, color: Int, strokeDp: Float = 5f) : View(c) {
 class CompassView(c: Context) : View(c) {
     var heading = 0f
         set(v) {
-            // Smooth wrap-around interpolation to eliminate 359 <-> 0 jumps and sensor jitter
             val delta = ((v - field + 540f) % 360f) - 180f
             if (abs(delta) < 0.25f) return
             field = (field + delta * 0.28f + 360f) % 360f
@@ -320,33 +330,29 @@ class CompassView(c: Context) : View(c) {
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f
-        val r = minOf(width, height) / 2f * 0.88f
+        val r = minOf(width, height) / 2f * 0.85f
         if (r <= 0f) return
         val aligned = isAligned()
-        val ringColor = if (aligned) ACCENT else white(46)
 
-        // Subtle background fill
         p.style = Paint.Style.FILL
-        p.color = if (aligned) Color.argb(38, 94, 234, 212) else white(12)
+        p.color = if (aligned) Color.argb(42, 94, 234, 212) else Color.argb(180, 14, 22, 38)
         canvas.drawCircle(cx, cy, r, p)
 
-        // Outer ring
         p.style = Paint.Style.STROKE
-        p.strokeWidth = (if (aligned) 2.5f else 1.8f) * d
-        p.color = ringColor
+        p.strokeWidth = (if (aligned) 2.6f else 1.6f) * d
+        p.color = if (aligned) ACCENT else BORDER
         canvas.drawCircle(cx, cy, r, p)
 
         // Fixed phone-top indicator triangle
         p.style = Paint.Style.FILL
         p.color = if (aligned) ACCENT else SOFT
         kaabaPath.reset()
-        kaabaPath.moveTo(cx, cy - r - 10f * d)
-        kaabaPath.lineTo(cx - 5f * d, cy - r - 18f * d)
-        kaabaPath.lineTo(cx + 5f * d, cy - r - 18f * d)
+        kaabaPath.moveTo(cx, cy - r - 8f * d)
+        kaabaPath.lineTo(cx - 5f * d, cy - r - 16f * d)
+        kaabaPath.lineTo(cx + 5f * d, cy - r - 16f * d)
         kaabaPath.close()
         canvas.drawPath(kaabaPath, p)
 
-        // Rotating compass dial (north + ticks)
         val effectiveHeading = if (sensorAvailable) heading else 0f
         canvas.save()
         canvas.rotate(-effectiveHeading, cx, cy)
@@ -382,16 +388,15 @@ class CompassView(c: Context) : View(c) {
         p.style = Paint.Style.FILL
         p.color = ACCENT
         needlePath.reset()
-        needlePath.moveTo(cx, cy - r * 0.78f)
+        needlePath.moveTo(cx, cy - r * 0.76f)
         needlePath.lineTo(cx - r * 0.11f, cy + r * 0.10f)
         needlePath.lineTo(cx, cy - r * 0.02f)
         needlePath.lineTo(cx + r * 0.11f, cy + r * 0.10f)
         needlePath.close()
         canvas.drawPath(needlePath, p)
 
-        // Small Kaaba diamond at needle tip
         p.color = if (aligned) Color.WHITE else ACCENT
-        canvas.drawCircle(cx, cy - r * 0.80f, 5f * d, p)
+        canvas.drawCircle(cx, cy - r * 0.79f, 5f * d, p)
         canvas.restore()
 
         // Center pivot
@@ -405,131 +410,20 @@ class CompassView(c: Context) : View(c) {
     }
 }
 
-// Live backdrop. Before a frame is drawn, the screen is captured into a small bitmap (1/12 size),
-// blurred, and every frosted card fills itself with the matching part of that bitmap.
-// Throttled to ~20fps and skipped entirely when nothing changed, keeping scrolling smooth and battery low.
-class Backdrop {
-    companion object {
-        var capturing = false
-        private const val SCALE = 12
-        private const val MIN_GAP_MS = 48L
-    }
-
-    var root: View? = null
-    private var snap: Bitmap? = null
-    private var pixels = IntArray(0)
-    private var chans = Array(4) { IntArray(0) }
-    private var tmp = IntArray(0)
-    private var lastCapture = 0L
-    private var dirty = true
-    private val loc = IntArray(2)
-    private val rootLoc = IntArray(2)
-
-    fun bitmap(): Bitmap? = snap
-
-    fun markDirty() {
-        dirty = true
-    }
-
-    fun capture() {
-        if (capturing) return
-        val r = root ?: return
-        val w = r.width
-        val h = r.height
-        if (w <= 0 || h <= 0) return
-        val sw = maxOf(1, w / SCALE)
-        val sh = maxOf(1, h / SCALE)
-        val existing = snap
-        val sizeChanged = existing == null || existing.width != sw || existing.height != sh
-        val now = System.currentTimeMillis()
-        if (!sizeChanged && (!dirty || now - lastCapture < MIN_GAP_MS)) return
-        lastCapture = now
-        dirty = false
-        val n = sw * sh
-        val bmp: Bitmap = if (!sizeChanged && existing != null) existing else {
-            val created = Bitmap.createBitmap(sw, sh, Bitmap.Config.ARGB_8888)
-            snap = created
-            pixels = IntArray(n)
-            chans = Array(4) { IntArray(n) }
-            tmp = IntArray(n)
-            created
-        }
-        val c = Canvas(bmp)
-        c.scale(1f / SCALE, 1f / SCALE)
-        capturing = true
-        try {
-            r.draw(c)
-        } finally {
-            capturing = false
-        }
-        bmp.getPixels(pixels, 0, sw, 0, 0, sw, sh)
-        blur(pixels, sw, sh)
-        bmp.setPixels(pixels, 0, sw, 0, 0, sw, sh)
-    }
-
-    fun mapFor(v: View, m: Matrix) {
-        val r = root ?: return
-        v.getLocationInWindow(loc)
-        r.getLocationInWindow(rootLoc)
-        m.reset()
-        m.setScale(SCALE.toFloat(), SCALE.toFloat())
-        m.postTranslate(-(loc[0] - rootLoc[0]).toFloat(), -(loc[1] - rootLoc[1]).toFloat())
-    }
-
-    private fun blur(px: IntArray, w: Int, h: Int) {
-        val n = px.size
-        for (i in 0 until n) {
-            val c = px[i]
-            chans[0][i] = c ushr 24
-            chans[1][i] = (c shr 16) and 255
-            chans[2][i] = (c shr 8) and 255
-            chans[3][i] = c and 255
-        }
-        for (channel in chans) {
-            repeat(2) {
-                blur1D(channel, tmp, w, h, 3, true)
-                blur1D(tmp, channel, w, h, 3, false)
-            }
-        }
-        for (i in 0 until n) px[i] = (chans[0][i] shl 24) or (chans[1][i] shl 16) or (chans[2][i] shl 8) or chans[3][i]
-    }
-}
-
-private fun blur1D(src: IntArray, dst: IntArray, w: Int, h: Int, r: Int, horizontal: Boolean) {
-    val lines = if (horizontal) h else w
-    val len = if (horizontal) w else h
-    val stride = if (horizontal) 1 else w
-    val div = 2 * r + 1
-    for (line in 0 until lines) {
-        val base = if (horizontal) line * w else line
-        var sum = 0
-        for (i in -r..r) sum += src[base + i.coerceIn(0, len - 1) * stride]
-        for (p in 0 until len) {
-            dst[base + p * stride] = sum / div
-            val add = (p + r + 1).coerceAtMost(len - 1)
-            val rem = (p - r).coerceAtLeast(0)
-            sum += src[base + add * stride] - src[base + rem * stride]
-        }
-    }
-}
-
-// Frosted glass card: blurred live backdrop, translucent tint, subtle top shine, crisp 1dp border
+// Crisp GPU-rendered translucent glass card — zero ghosting, zero flicker, smooth 120fps scrolling
 class FrostedLayout(
     c: Context,
     private val radius: Float,
-    private val backdrop: Backdrop,
-    private val tint: Int = white(15)
+    private val tint: Int = SURFACE,
+    private val strokeColor: Int = BORDER_SOFT
 ) : LinearLayout(c) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
-    private val localMatrix = Matrix()
-    private var shader: BitmapShader? = null
-    private var shaderSource: Bitmap? = null
     private var highlight: LinearGradient? = null
     private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = maxOf(1f, c.dpf(1f))
-        color = white(26)
+        color = strokeColor
     }
 
     init {
@@ -538,33 +432,16 @@ class FrostedLayout(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        highlight = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(white(20), white(0)), null, Shader.TileMode.CLAMP)
-    }
-
-    override fun dispatchDraw(canvas: Canvas) {
-        if (Backdrop.capturing) return
-        super.dispatchDraw(canvas)
+        highlight = LinearGradient(0f, 0f, 0f, h.toFloat(), intArrayOf(white(22), white(0)), null, Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (Backdrop.capturing) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
         val half = border.strokeWidth / 2f
         val r = minOf(context.dpf(radius), minOf(w, h) / 2f)
         rect.set(half, half, w - half, h - half)
-        val src = backdrop.bitmap()
-        if (src != null) {
-            val s = shader.takeIf { shaderSource === src } ?: BitmapShader(src, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also {
-                shader = it
-                shaderSource = src
-            }
-            backdrop.mapFor(this, localMatrix)
-            s.setLocalMatrix(localMatrix)
-            paint.shader = s
-            canvas.drawRoundRect(rect, r, r, paint)
-        }
         paint.shader = null
         paint.color = tint
         canvas.drawRoundRect(rect, r, r, paint)

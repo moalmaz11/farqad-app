@@ -94,5 +94,22 @@
     <string name="bookmark_removed">تم إزالة العلامة المرجعية</string>
     <string name="am">ص</string>
     <string name="pm">م</string>
-    <string name="no_results">لا توجد سور مطابقة للبحث</string>
+    <string name="no_results">لا توجد سور أو آيات مطابقة للبحث</string>
+    <string name="quran_search_hint_full">ابحث باسم السورة أو رقمها أو بآية…</string>
+    <string name="search_section_surahs">السور</string>
+    <string name="search_section_ayahs">الآيات (%1$d)</string>
+    <string name="ayah_meta">%1$s · آية %2$d · ص %3$d</string>
+    <string name="notif_channel_name">مواقيت الصلاة</string>
+    <string name="notif_channel_desc">تنبيه بسيط عند دخول وقت الصلاة</string>
+    <string name="notif_prayer_title">حان وقت صلاة %1$s</string>
+    <string name="notif_prayer_body">لا تنسَ أداء الصلاة في وقتها</string>
+    <string name="notif_test_title">تنبيه الصلاة — فرقد</string>
+    <string name="notif_test_body">الإشعارات تعمل بنجاح</string>
+    <string name="settings_notif">إشعارات الصلاة</string>
+    <string name="settings_notif_desc">إشعار بسيط عند دخول وقت كل صلاة (بدون إنترنت).</string>
+    <string name="notif_on">مفعّلة</string>
+    <string name="notif_off">موقوفة</string>
+    <string name="notif_test_btn">تجربة</string>
+    <string name="notif_perm_needed">يرجى السماح بالإشعارات من إعدادات الهاتف.</string>
+    <string name="azkar_tap_short">اضغط هنا للعد</string>
 </resources>

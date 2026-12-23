@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.ReplacementSpan
 
@@ -38,7 +39,6 @@ class AyahMarker(
     ) {
         val size = paint.textSize * 1.32f
         val cx = x + size / 2f
-        // Anchor vertically to baseline metrics so extra lineSpacingMultiplier never shifts the medallion down
         val fm = paint.fontMetrics
         val cy = y + (fm.ascent + fm.descent) / 2f
         val outerR = size * 0.42f
@@ -68,18 +68,25 @@ object Mushaf {
     val RED_DARK: Int = Color.parseColor("#F87171")
     private val WORD_REGEX = Regex("\\S+")
 
-    // Page text: ayah-end markers, and the word "الله" highlighted like the printed Madinah mushaf
+    // Page text: ayah-end markers, "الله" highlighted like the Madinah mushaf, and optional search-hit ayah highlight
     fun text(
         ayahs: List<Quran.Ayah>,
         ink: Int,
         ring: Int,
         allahColor: Int = RED,
-        digitTypeface: Typeface? = null
+        digitTypeface: Typeface? = null,
+        highlightSurah: Int = -1,
+        highlightAyah: Int = -1,
+        highlightBg: Int = Color.argb(72, 94, 234, 212)
     ): CharSequence {
         val sb = SpannableStringBuilder()
         for ((idx, a) in ayahs.withIndex()) {
             val start = sb.length
             sb.append(a.text)
+            val end = sb.length
+            if (a.surah == highlightSurah && a.inSurah == highlightAyah) {
+                sb.setSpan(BackgroundColorSpan(highlightBg), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             for (m in WORD_REGEX.findAll(a.text)) {
                 if (Quran.plain(m.value) == "الله") {
                     sb.setSpan(
@@ -90,7 +97,6 @@ object Mushaf {
                     )
                 }
             }
-            // Non-breaking space prevents the ayah marker from wrapping alone onto the next line
             sb.append('\u00A0')
             val mark = sb.length
             sb.append('\uFFFC')

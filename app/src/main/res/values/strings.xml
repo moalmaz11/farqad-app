@@ -94,5 +94,22 @@
     <string name="bookmark_removed">Bookmark removed</string>
     <string name="am">AM</string>
     <string name="pm">PM</string>
-    <string name="no_results">No surahs match your search</string>
+    <string name="no_results">No surahs or ayahs match your search</string>
+    <string name="quran_search_hint_full">Search surah name, number, or ayah…</string>
+    <string name="search_section_surahs">Surahs</string>
+    <string name="search_section_ayahs">Ayahs (%1$d)</string>
+    <string name="ayah_meta">%1$s · Ayah %2$d · p.%3$d</string>
+    <string name="notif_channel_name">Prayer Times</string>
+    <string name="notif_channel_desc">Simple reminder when a prayer time arrives</string>
+    <string name="notif_prayer_title">Time for %1$s prayer</string>
+    <string name="notif_prayer_body">Remember to perform your prayer on time</string>
+    <string name="notif_test_title">Farqad prayer alert</string>
+    <string name="notif_test_body">Notifications are working properly</string>
+    <string name="settings_notif">Prayer notifications</string>
+    <string name="settings_notif_desc">Simple alert at each prayer time (works offline).</string>
+    <string name="notif_on">Enabled</string>
+    <string name="notif_off">Disabled</string>
+    <string name="notif_test_btn">Test</string>
+    <string name="notif_perm_needed">Please allow notifications in system settings.</string>
+    <string name="azkar_tap_short">Tap to count</string>
 </resources>
