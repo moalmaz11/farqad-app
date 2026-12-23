@@ -2057,6 +2057,7 @@ class MainActivity : Activity(), SensorEventListener {
                 val l = locationManager.getLastKnownLocation(p) ?: continue
                 val b = best
                 if (b == null || l.time > b.time) best = l
+            } catch (_: SecurityException) {
             } catch (_: Exception) {}
         }
         return best
@@ -2108,6 +2109,8 @@ class MainActivity : Activity(), SensorEventListener {
                 legacyLocationListener = listener
                 @Suppress("DEPRECATION") locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper())
             }
+        } catch (_: SecurityException) {
+            if (userInitiated) Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             if (userInitiated) Toast.makeText(this, R.string.location_unavailable, Toast.LENGTH_SHORT).show()
         }
