@@ -75,16 +75,20 @@ private const val SCREEN_SETTINGS = 5
 private const val SCREEN_READER = 6
 
 private val READ_TEXT = Color.parseColor("#EFEAD8")
-private val PAPER_LIGHT = Color.parseColor("#FBF5E6")
-private val PAPER_LIGHT_INK = Color.parseColor("#2A1F12")
-private val PAPER_LIGHT_BANNER = Color.parseColor("#F3E6C4")
-private val GOLD_LIGHT = Color.parseColor("#B8860B")
+private val PAPER_LIGHT = Color.parseColor("#FFFDF4")
+private val PAPER_LIGHT_INK = Color.parseColor("#15120E")
+private val PAPER_LIGHT_BANNER = Color.parseColor("#F3ECDA")
+private val GOLD_LIGHT = Color.parseColor("#8C7348")
+private val MARKER_STROKE_LIGHT = Color.parseColor("#5D4F35")
+private val MARKER_FILL_LIGHT = Color.parseColor("#EFE7D3")
 private val HIGHLIGHT_LIGHT = Color.argb(95, 245, 200, 66)
 
 private val PAPER_DARK = Color.parseColor("#0F172A")
 private val PAPER_DARK_INK = Color.parseColor("#EBE5D5")
 private val PAPER_DARK_BANNER = Color.parseColor("#1E293B")
 private val GOLD_DARK = Color.parseColor("#C9A24B")
+private val MARKER_STROKE_DARK = Color.parseColor("#C9A24B")
+private val MARKER_FILL_DARK = Color.parseColor("#1E293B")
 private val HIGHLIGHT_DARK = Color.argb(80, 94, 234, 212)
 
 private val TASBIH_PHRASES = listOf(
@@ -216,6 +220,7 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var quranAdapter: QuranSearchAdapter
 
     // Reader UI
+    private var readerControlsVisible = false
     private lateinit var readerPaper: LinearLayout
     private lateinit var readerTopBar: View
     private lateinit var readerBottomBar: View
@@ -223,6 +228,7 @@ class MainActivity : Activity(), SensorEventListener {
     private lateinit var readerTopSub: TextView
     private lateinit var readerNightBtn: TextView
     private lateinit var readerBookmarkBtn: TextView
+    private lateinit var readerBookmarkFloat: TextView
     private lateinit var readerScroll: ScrollView
     private lateinit var pageBox: LinearLayout
     private lateinit var pageNum: TextView
@@ -573,14 +579,37 @@ class MainActivity : Activity(), SensorEventListener {
         screens.getOrNull(SCREEN_QURAN)?.setPadding(dpi(18f), insetTop + dpi(16f), dpi(18f), quranBottom)
         screens.getOrNull(SCREEN_AZKAR)?.setPadding(dpi(18f), insetTop + dpi(16f), dpi(18f), insetBottom + dpi(94f))
 
+        if (::readerPaper.isInitialized) {
+            readerPaper.setPadding(dpi(14f), insetTop + dpi(10f), dpi(14f), insetBottom + dpi(8f))
+        }
+        if (::readerBookmarkFloat.isInitialized) {
+            val bmLp = readerBookmarkFloat.layoutParams as FrameLayout.LayoutParams
+            bmLp.topMargin = insetTop + dpi(8f)
+            bmLp.marginEnd = dpi(10f)
+            readerBookmarkFloat.layoutParams = bmLp
+        }
         if (::readerTopBar.isInitialized) {
             readerTopBar.setPadding(dpi(12f), insetTop + dpi(10f), dpi(12f), dpi(10f))
         }
         if (::readerBottomBar.isInitialized) {
-            val bLp = readerBottomBar.layoutParams as LinearLayout.LayoutParams
+            val bLp = readerBottomBar.layoutParams as FrameLayout.LayoutParams
             bLp.bottomMargin = insetBottom + dpi(12f)
             readerBottomBar.layoutParams = bLp
         }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateSystemBarIcons() {
+        val lightBg = currentScreen == SCREEN_READER && !readerNight
+        if (Build.VERSION.SDK_INT >= 30) {
+            val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (lightBg) mask else 0, mask)
+        } else {
+            var flags = window.decorView.systemUiVisibility
+            flags = if (lightBg) flags or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else flags and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+            window.decorView.systemUiVisibility = flags
+        }
+        window.navigationBarColor = if (lightBg) PAPER_LIGHT else BG
     }
 
     private fun buildNav(): View {
@@ -648,6 +677,7 @@ class MainActivity : Activity(), SensorEventListener {
             SCREEN_TASBIH -> refreshTasbih()
             SCREEN_SETTINGS -> refreshSettingsSummary()
         }
+        updateSystemBarIcons()
         updateSensorRegistration()
         updateBackCallback()
     }
@@ -1742,20 +1772,74 @@ class MainActivity : Activity(), SensorEventListener {
         refreshLocation(userInitiated = true)
     }
 
-    // ---------- Screen 6: Full-screen Madinah-style Mushaf Reader ----------
+    // ---------- Screen 6: Pure Full-Screen Madinah Mushaf Reader ----------
 
-    private fun paperDrawable(): GradientDrawable = GradientDrawable().apply {
-        setColor(if (readerNight) PAPER_DARK else PAPER_LIGHT)
-        cornerRadius = dpf(16f)
-        setStroke(maxOf(1, dpi(1f)), if (readerNight) GOLD_DARK else GOLD_LIGHT)
-    }
+    private fun paperColor(): Int = if (readerNight) PAPER_DARK else PAPER_LIGHT
 
     private fun buildReader(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = FrameLayout(this)
 
+        // Full-bleed paper filling the entire screen edge-to-edge (exact match to printed Mushaf photo)
+        readerPaper = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(paperColor())
+            setPadding(dpi(14f), dpi(34f), dpi(14f), dpi(10f))
+        }
+        pageBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                val s = e1 ?: return false
+                val dx = e2.x - s.x; val dy = e2.y - s.y
+                if (abs(dx) > dpi(56f) && abs(dx) > abs(dy) * 1.4f && abs(velocityX) > 250f) {
+                    if (dx > 0) changePage(1) else changePage(-1)
+                    return true
+                }
+                return false
+            }
+
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                readerControlsVisible = !readerControlsVisible
+                updateReaderOverlayVisibility()
+                return true
+            }
+        })
+
+        readerScroll = object : ScrollView(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                gestureDetector.onTouchEvent(ev)
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = false
+            isFillViewport = true
+            addView(pageBox)
+        }
+        readerPaper.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        // Subtle quiet page number at bottom center (tappable to jump to any page)
+        pageNum = tv("", 12f, MARKER_STROKE_LIGHT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dpi(14f), dpi(4f), dpi(14f), dpi(2f))
+            setOnClickListener { showJumpPageDialog() }
+        }
+        readerPaper.addView(pageNum, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(readerPaper, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        // Simple minimal floating bookmark button — always accessible in the corner while reading
+        readerBookmarkFloat = tv("☆", 20f, MARKER_STROKE_LIGHT, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { toggleBookmark() }
+        }
+        root.addView(readerBookmarkFloat, FrameLayout.LayoutParams(dpi(42f), dpi(42f), Gravity.TOP or Gravity.END).apply {
+            topMargin = dpi(34f); marginEnd = dpi(10f)
+        })
+
+        // Floating top controls (hidden by default; single tap anywhere on page toggles them)
         val top = FrostedLayout(this, 0f, NAV_BG, BORDER_SOFT).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dpi(12f), dpi(36f), dpi(12f), dpi(10f))
+            visibility = View.GONE
         }
         val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         titleRow.addView(tv(getString(R.string.back), 13f, TEXT, true).apply {
@@ -1789,53 +1873,31 @@ class MainActivity : Activity(), SensorEventListener {
         toolsRow.addView(sizeButton("A+", 2f))
         top.addView(toolsRow, lp(8f))
         readerTopBar = top
-        root.addView(top, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(top, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.TOP))
 
-        readerPaper = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = paperDrawable()
-            setPadding(dpi(16f), dpi(14f), dpi(16f), dpi(10f))
-        }
-        pageBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val swipeDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-                val s = e1 ?: return false
-                val dx = e2.x - s.x; val dy = e2.y - s.y
-                if (abs(dx) > dpi(56f) && abs(dx) > abs(dy) * 1.4f && abs(velocityX) > 250f) {
-                    if (dx > 0) changePage(1) else changePage(-1)
-                    return true
-                }
-                return false
-            }
-        })
-        readerScroll = object : ScrollView(this) {
-            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                swipeDetector.onTouchEvent(ev)
-                return super.dispatchTouchEvent(ev)
-            }
-        }.apply { isVerticalScrollBarEnabled = false; addView(pageBox) }
-        readerPaper.addView(readerScroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        pageNum = tv("", 13f, PAPER_LIGHT_INK, true).apply {
-            gravity = Gravity.CENTER; setPadding(dpi(12f), dpi(6f), dpi(12f), dpi(2f))
-            setOnClickListener { showJumpPageDialog() }
-        }
-        readerPaper.addView(pageNum, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dpi(4f) })
-        root.addView(readerPaper, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
-            topMargin = dpi(8f); bottomMargin = dpi(8f); leftMargin = dpi(10f); rightMargin = dpi(10f)
-        })
-
+        // Floating bottom controls (hidden by default; single tap toggles them)
         val bottom = FrostedLayout(this, 24f, NAV_BG, BORDER).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dpi(10f), dpi(8f), dpi(10f), dpi(8f))
+            visibility = View.GONE
         }
         bottom.addView(pageButton(getString(R.string.prev_page), -1), LinearLayout.LayoutParams(0, WRAP, 1f))
         bottom.addView(pageButton(getString(R.string.wird_add), 0), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
         bottom.addView(pageButton(getString(R.string.next_page), 1), LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = dpi(6f) })
         readerBottomBar = bottom
-        root.addView(bottom, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+        root.addView(bottom, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
             bottomMargin = dpi(12f); leftMargin = dpi(12f); rightMargin = dpi(12f)
         })
         return root
+    }
+
+    private fun updateReaderOverlayVisibility() {
+        val v = if (readerControlsVisible) View.VISIBLE else View.GONE
+        if (::readerTopBar.isInitialized) readerTopBar.visibility = v
+        if (::readerBottomBar.isInitialized) readerBottomBar.visibility = v
+        if (::readerBookmarkFloat.isInitialized) {
+            readerBookmarkFloat.visibility = if (readerControlsVisible) View.GONE else View.VISIBLE
+        }
     }
 
     private fun pageButton(label: String, delta: Int): TextView = tv(label, 14f, TEXT, true).apply {
@@ -1854,7 +1916,8 @@ class MainActivity : Activity(), SensorEventListener {
         readerNight = !readerNight
         prefs.edit().putBoolean("q_night", readerNight).apply()
         readerNightBtn.text = if (readerNight) "☀" else "☾"
-        readerPaper.background = paperDrawable()
+        readerPaper.setBackgroundColor(paperColor())
+        updateSystemBarIcons()
         renderPage()
     }
 
@@ -1872,8 +1935,24 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun updateBookmarkIcon() {
         val saved = prefs.getInt("q_bookmark", -1) == readerPage
-        readerBookmarkBtn.text = if (saved) "★" else "☆"
-        readerBookmarkBtn.setTextColor(if (saved) Color.parseColor("#F5D78E") else TEXT)
+        if (::readerBookmarkBtn.isInitialized) {
+            readerBookmarkBtn.text = if (saved) "★" else "☆"
+            readerBookmarkBtn.setTextColor(if (saved) Color.parseColor("#F5D78E") else TEXT)
+        }
+        if (::readerBookmarkFloat.isInitialized) {
+            readerBookmarkFloat.text = if (saved) "★" else "☆"
+            if (readerNight) {
+                readerBookmarkFloat.background = circleDrawable(this, Color.argb(180, 15, 23, 42), Color.argb(120, 201, 162, 75))
+                readerBookmarkFloat.setTextColor(if (saved) Color.parseColor("#F5D78E") else Color.parseColor("#C9D6EE"))
+            } else {
+                readerBookmarkFloat.background = circleDrawable(
+                    this,
+                    if (saved) Color.argb(235, 255, 240, 238) else Color.argb(190, 243, 236, 218),
+                    if (saved) Mushaf.RED else Color.argb(120, 93, 79, 53)
+                )
+                readerBookmarkFloat.setTextColor(if (saved) Mushaf.RED else MARKER_STROKE_LIGHT)
+            }
+        }
     }
 
     private fun showJumpPageDialog() {
@@ -1900,6 +1979,8 @@ class MainActivity : Activity(), SensorEventListener {
 
     private fun openPage(page: Int) {
         readerPage = page.coerceIn(1, MUSHAF_PAGES)
+        readerControlsVisible = false
+        updateReaderOverlayVisibility()
         prefs.edit().putInt("q_page", readerPage).apply()
         renderPage()
         showScreen(SCREEN_READER)
@@ -1927,7 +2008,9 @@ class MainActivity : Activity(), SensorEventListener {
         val surahs = Quran.load(this)
         val ink = if (readerNight) PAPER_DARK_INK else PAPER_LIGHT_INK
         val bannerBg = if (readerNight) PAPER_DARK_BANNER else PAPER_LIGHT_BANNER
-        val gold = if (readerNight) GOLD_DARK else GOLD_LIGHT
+        val borderColor = if (readerNight) GOLD_DARK else GOLD_LIGHT
+        val markerStroke = if (readerNight) MARKER_STROKE_DARK else MARKER_STROKE_LIGHT
+        val markerFill = if (readerNight) MARKER_FILL_DARK else MARKER_FILL_LIGHT
         val allahColor = if (readerNight) Mushaf.RED_DARK else Mushaf.RED
         val hlBg = if (readerNight) HIGHLIGHT_DARK else HIGHLIGHT_LIGHT
 
@@ -1948,10 +2031,10 @@ class MainActivity : Activity(), SensorEventListener {
                 val part = ayahs.subList(i, j)
                 if (part.first().inSurah == 1) {
                     val name = surahs.getOrNull(surahNum - 1)?.displayName ?: ""
-                    pageBox.addView(tv(name, 17f, ink, true).apply {
+                    pageBox.addView(tv(name, 18f, ink, true).apply {
                         gravity = Gravity.CENTER
                         setPaddingRelative(dpi(12f), dpi(8f), dpi(12f), dpi(8f))
-                        background = roundRect(this@MainActivity, 10f, bannerBg, gold)
+                        background = roundRect(this@MainActivity, 10f, bannerBg, borderColor)
                     }, lp(8f))
                     if (surahNum != 1 && surahNum != 9) {
                         pageBox.addView(tv(BISMILLAH, readerSize, ink).apply {
@@ -1960,9 +2043,9 @@ class MainActivity : Activity(), SensorEventListener {
                     }
                 }
                 pageBox.addView(tv("", readerSize, ink).apply {
-                    text = Mushaf.text(part, ink, gold, allahColor, fontRegular, highlightSurah, highlightAyah, hlBg)
+                    text = Mushaf.text(part, ink, markerStroke, markerFill, allahColor, fontRegular, highlightSurah, highlightAyah, hlBg)
                     typeface = fontQuran
-                    setLineSpacing(0f, 1.75f)
+                    setLineSpacing(0f, 1.72f)
                     textDirection = View.TEXT_DIRECTION_RTL
                     if (centerPage) {
                         gravity = Gravity.CENTER_HORIZONTAL
@@ -1972,13 +2055,14 @@ class MainActivity : Activity(), SensorEventListener {
                         @Suppress("WrongConstant")
                         justificationMode = Layout.JUSTIFICATION_MODE_INTER_WORD
                     }
-                }, lp(8f))
+                }, lp(if (i == 0) 2f else 6f))
                 i = j
             }
         }
         pageNum.text = "${arabicDigits(readerPage)} / ${arabicDigits(MUSHAF_PAGES)}"
-        pageNum.setTextColor(ink)
+        pageNum.setTextColor(markerStroke)
         updateBookmarkIcon()
+        updateReaderOverlayVisibility()
         readerScroll.post { readerScroll.scrollTo(0, 0) }
     }
 
