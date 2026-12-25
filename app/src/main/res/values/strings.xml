@@ -112,4 +112,9 @@
     <string name="notif_test_btn">Test</string>
     <string name="notif_perm_needed">Please allow notifications in system settings.</string>
     <string name="azkar_tap_short">Tap to count</string>
+    <string name="settings_theme">Appearance</string>
+    <string name="theme_light">Parchment (Light)</string>
+    <string name="theme_dark">Emerald (Dark)</string>
+    <string name="time_until_adhan">Time remaining</string>
+    <string name="adhan_at">Adhan %1$s</string>
 </resources>

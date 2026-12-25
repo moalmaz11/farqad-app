@@ -112,4 +112,9 @@
     <string name="notif_test_btn">تجربة</string>
     <string name="notif_perm_needed">يرجى السماح بالإشعارات من إعدادات الهاتف.</string>
     <string name="azkar_tap_short">اضغط هنا للعد</string>
+    <string name="settings_theme">المظهر</string>
+    <string name="theme_light">الرقّ الدافئ (نهاري)</string>
+    <string name="theme_dark">الزمرد الليلي (داكن)</string>
+    <string name="time_until_adhan">المتبقي على الأذان</string>
+    <string name="adhan_at">الأذان %1$s</string>
 </resources>
